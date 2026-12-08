@@ -1,35 +1,57 @@
 {% extends "base.html" %}
-{% block title %}{{ t.title }} {{ day }} · Panovist{% endblock %}
+{% block title %}{{ t.title }} · {{ day | longdate }} · Panovist{% endblock %}
 {% block nav %}
-<form method="post" action="/run">
-  <input type="hidden" name="token" value="{{ csrf }}">
-  <input type="hidden" name="day" value="{{ today }}">
-  <button {% if busy %}disabled{% endif %}>{% if busy %}{{ t.running }}…{% else %}{{ t.run }}{% endif %}</button>
-</form>
+{% if busy %}
+<span class="pill busy">{{ t.running }}…</span>
+{% else %}
+<details class="pop">
+  <summary class="btn">{{ t.run }}</summary>
+  <div class="panel">
+    <strong>{{ t.run_title }}</strong>
+    <p>{{ t.run_help }}</p>
+    <p class="muted">{{ t.run_auto | replace("{hour}", hour) }}</p>
+    <form method="post" action="/run">
+      <input type="hidden" name="token" value="{{ csrf }}">
+      <input type="hidden" name="day" value="{{ today }}">
+      <button>{{ t.run_confirm }}</button>
+    </form>
+  </div>
+</details>
+{% endif %}
 {% endblock %}
 {% block main %}
-<h1>{{ t.title }} <time datetime="{{ day }}">{{ day }}</time></h1>
-{% if not cards %}<p class="notice">{{ t.no_briefing }}</p>{% endif %}
+<header class="hero wide">
+  <p class="kicker">{{ t.title }}</p>
+  <h1><time datetime="{{ day }}">{{ day | longdate }}</time></h1>
+  {% if cards %}
+  <p class="lede">
+    {{ totals.stories }} {{ t.stories }} · {{ cards | length }} {{ t.categories }} · {{ totals.articles }} {{ t.read_articles }}{% if totals.updated %} · {{ t.updated }} {{ totals.updated | clock }}{% endif %}
+  </p>
+  {% endif %}
+  <nav class="daynav" aria-label="{{ t.days }}">
+    {% if older %}<a class="chip" href="/d/{{ older }}">← {{ t.older }}</a>{% endif %}
+    {% if newer %}<a class="chip" href="/d/{{ newer }}">{{ t.newer }} →</a>{% endif %}
+    {% if day != today and newer %}<a class="chip" href="/">{{ t.latest }}</a>{% endif %}
+  </nav>
+</header>
+{% if busy %}<p class="notice info">{{ t.running_help }}</p>{% endif %}
+{% if not cards and not quiet %}<p class="notice">{{ t.no_briefing }} {{ t.run_auto | replace("{hour}", hour) }}</p>{% endif %}
 <div class="cards">
   {% for c in cards %}
-  <section class="card {{ c.b.status }}">
-    <h2><a href="/d/{{ day }}/{{ c.b.category | urlencode }}">{{ c.b.category }}</a></h2>
-    <p class="meta">
-      {% if c.b.status == "running" %}<span class="badge">{{ t.running }}{% if c.b.step %} · {{ c.b.step }}{% endif %}</span>
-      {% elif c.b.status == "failed" %}<span class="badge bad">{{ t.failed }}</span>
-      {% elif c.b.status == "empty" %}<span class="badge quiet">{{ t.empty }}</span>
-      {% else %}{{ c.n }} {{ t.stories }}{% endif %}
-      · {{ c.b.n_articles }} {{ t.articles }}
-    </p>
+  {% set link = "/d/" ~ day ~ "/" ~ (c.b.category | urlencode) %}
+  <section class="card hue-{{ c.b.category | hue }} {{ c.b.status }}">
+    <header>
+      <h2><a href="{{ link }}">{{ c.b.category }}</a></h2>
+      {% if c.b.status == "running" %}<span class="pill busy">{{ t.running }}{% if c.b.step %} · {{ c.b.step }}{% endif %}</span>
+      {% elif c.b.status == "failed" %}<span class="pill bad">{{ t.failed }}</span>
+      {% else %}<span class="count">{{ c.n }} {{ t.stories }} · {{ c.b.n_articles }} {{ t.articles }}</span>{% endif %}
+    </header>
     {% if c.headlines %}
-    <ol>{% for h in c.headlines %}<li>{{ h }}</li>{% endfor %}</ol>
+    <ol>{% for h in c.headlines %}<li><a href="{{ link }}#story-{{ loop.index }}">{{ h }}</a></li>{% endfor %}</ol>
+    <a class="more" href="{{ link }}">{{ t.read }} →</a>
     {% endif %}
   </section>
   {% endfor %}
 </div>
-{% if days | length > 1 %}
-<nav class="days"><h2>{{ t.days }}</h2>
-  {% for d in days %}{% if d != day %}<a href="/d/{{ d }}">{{ d }}</a>{% endif %}{% endfor %}
-</nav>
-{% endif %}
+{% if quiet %}<p class="quiet">{{ t.quiet }} : {{ quiet | join(", ") }}.</p>{% endif %}
 {% endblock %}

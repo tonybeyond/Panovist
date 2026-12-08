@@ -1,58 +1,82 @@
 {% extends "base.html" %}
-{% block title %}{{ b.category }} {{ day }} · Panovist{% endblock %}
-{% macro verify_form(src) %}{% if verify_on and src.url %}
-      <form method="post" action="/verify" class="verify">
-        <input type="hidden" name="token" value="{{ csrf }}">
-        <input type="hidden" name="article" value="{{ src.id }}">
-        <button class="small">{{ t.verify }}</button>{% if src.verification %} <a href="/v/{{ src.verification }}">{{ t.verify_view }}</a>{% endif %}
-      </form>{% endif %}{% endmacro %}
+{% block title %}{{ b.category }} · {{ day | longdate }} · Panovist{% endblock %}
+{% macro actions(src) %}{% if verify_on and src.url %}
+        <span class="actions">
+          {% if src.verification %}<a class="chip ok" href="/v/{{ src.verification }}">{{ t.verify_view }}</a>{% endif %}
+          <form method="post" action="/verify">
+            <input type="hidden" name="token" value="{{ csrf }}">
+            <input type="hidden" name="article" value="{{ src.id }}">
+            <button class="chip" title="{{ t.verify_tip }}">{{ t.verify }}</button>
+          </form>
+        </span>{% endif %}{% endmacro %}
 {% block nav %}
-<a href="/d/{{ day }}">{{ t.all }}</a>
-<form method="post" action="/run">
-  <input type="hidden" name="token" value="{{ csrf }}">
-  <input type="hidden" name="day" value="{{ day }}">
-  <input type="hidden" name="category" value="{{ b.category }}">
-  <button {% if busy or day != today %}disabled{% endif %}>{% if busy %}{{ t.running }}…{% else %}{{ t.rerun }}{% endif %}</button>
-</form>
+{% if busy %}
+<span class="pill busy">{{ t.running }}…</span>
+{% elif day == today %}
+<details class="pop">
+  <summary class="btn">{{ t.rerun }}</summary>
+  <div class="panel">
+    <strong>{{ t.rerun_title }}</strong>
+    <p>{{ t.rerun_help }}</p>
+    <form method="post" action="/run">
+      <input type="hidden" name="token" value="{{ csrf }}">
+      <input type="hidden" name="day" value="{{ day }}">
+      <input type="hidden" name="category" value="{{ b.category }}">
+      <button>{{ t.run_confirm }}</button>
+    </form>
+  </div>
+</details>
+{% endif %}
 {% endblock %}
 {% block main %}
-<p class="kicker"><time datetime="{{ day }}">{{ day }}</time></p>
-<h1>{{ b.category }}</h1>
-<p class="meta">
-  {{ b.n_articles }} {{ t.articles }} · {{ b.n_clusters }} {{ t.groups }}
-  {% if b.llm_calls %} · {{ b.llm_calls }} {{ t.cost }} · {{ b.tokens_in + b.tokens_out }} {{ t.tokens }} · {{ b.model }}{% endif %}
-</p>
-{% if b.status == "running" %}<p class="notice">{{ t.running }}{% if b.step %} · {{ b.step }}{% endif %}</p>{% endif %}
+<header class="hero hue-{{ b.category | hue }}">
+  <a class="back" href="/d/{{ day }}">← {{ t.all }}</a>
+  <h1><span class="dot" aria-hidden="true"></span>{{ b.category }}</h1>
+  <p class="lede"><time datetime="{{ day }}">{{ day | longdate }}</time> · {{ stories | length }} {{ t.stories }} · {{ b.n_articles }} {{ t.read_articles }}</p>
+</header>
+{% if b.status == "running" %}<p class="notice info">{{ t.running_help }}{% if b.step %} ({{ b.step }}){% endif %}</p>{% endif %}
 {% if b.status == "failed" %}<p class="notice bad">{{ t.failed }} : {{ b.error }}</p>{% endif %}
 {% if b.status == "empty" %}<p class="notice">{{ t.empty }}</p>{% endif %}
 
 {% for s in stories %}
-<article class="story">
+<article class="story" id="story-{{ s.rank }}">
   <h2><span class="rank">{{ s.rank }}</span>{{ s.headline }}</h2>
-  <p>
+  <p class="body">
     {% for sentence in s.sentences %}
     <span class="sentence{% if sentence.flagged %} flagged{% endif %}"{% if sentence.flagged %} title="{{ t.flagged }}"{% endif %}>{{ sentence.text }}</span>{% for n in sentence.refs %}<sup><a href="#s{{ s.rank }}-{{ n }}">{{ n }}</a></sup>{% endfor %}
     {% endfor %}
   </p>
-  {% if s.why %}<p class="why"><strong>{{ t.why }}.</strong> {{ s.why }}</p>{% endif %}
+  {% if s.why %}<p class="why"><strong>{{ t.why }}</strong> {{ s.why }}</p>{% endif %}
   <ol class="sources" aria-label="{{ t.sources }}">
     {% for src in s.cited %}
     <li id="s{{ s.rank }}-{{ src.n }}">
-      {% if src.url %}<a href="{{ src.url }}" rel="noopener noreferrer" target="_blank">{{ src.title }}</a>{% else %}{{ src.title }}{% endif %}
-      <span class="feed">{{ src.feed }}</span>
-      {{ verify_form(src) }}
+      <span class="n">{{ src.n }}</span>
+      <span class="what">
+        {% if src.url %}<a href="{{ src.url }}" rel="noopener noreferrer" target="_blank">{{ src.title }}</a>{% else %}{{ src.title }}{% endif %}
+        <span class="feed">{{ src.feed }}</span>
+      </span>
+      {{ actions(src) }}
     </li>
     {% endfor %}
   </ol>
   {% if s.others %}
-  <details><summary>{{ t.more }} ({{ s.others | length }})</summary>
-    <ul class="others">
+  <details class="others"><summary>{{ t.more }} ({{ s.others | length }})</summary>
+    <ul class="sources">
       {% for src in s.others %}
-      <li>{% if src.url %}<a href="{{ src.url }}" rel="noopener noreferrer" target="_blank">{{ src.title }}</a>{% else %}{{ src.title }}{% endif %} <span class="feed">{{ src.feed }}</span> {{ verify_form(src) }}</li>
+      <li>
+        <span class="what">
+          {% if src.url %}<a href="{{ src.url }}" rel="noopener noreferrer" target="_blank">{{ src.title }}</a>{% else %}{{ src.title }}{% endif %}
+          <span class="feed">{{ src.feed }}</span>
+        </span>
+        {{ actions(src) }}
+      </li>
       {% endfor %}
     </ul>
   </details>
   {% endif %}
 </article>
 {% endfor %}
+<details class="tech"><summary>{{ t.tech }}</summary>
+  <p>{{ b.n_articles }} {{ t.articles }} · {{ b.n_clusters }} {{ t.groups }}{% if b.llm_calls %} · {{ b.llm_calls }} {{ t.cost }} · {{ b.tokens_in + b.tokens_out }} {{ t.tokens }} · {{ b.model }}{% endif %}{% if b.finished_at %} · {{ t.updated }} {{ b.finished_at | clock }}{% endif %}</p>
+</details>
 {% endblock %}

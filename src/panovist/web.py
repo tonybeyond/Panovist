@@ -12,8 +12,9 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Form, HTTPException, Request
@@ -44,8 +45,42 @@ TEXT = {
         "bad_password": "Mot de passe incorrect.",
         "too_many": "Trop d'essais. Réessayez dans une minute.",
         "logout": "Déconnexion",
-        "run": "Générer maintenant",
-        "rerun": "Régénérer",
+        "run": "Actualiser",
+        "run_title": "Actualiser les briefings du jour ?",
+        "run_help": "Panovist relit les articles reçus par FreshRSS depuis 24 h et réécrit le briefing de chaque catégorie. Comptez environ 3 minutes ; les briefings actuels du jour sont remplacés.",
+        "run_auto": "Sans rien faire, un briefing est créé chaque matin à {hour} h.",
+        "run_confirm": "Lancer l'actualisation",
+        "rerun": "Actualiser",
+        "rerun_title": "Actualiser cette catégorie ?",
+        "rerun_help": "Réécrit uniquement ce briefing à partir des articles des dernières 24 h. Comptez environ 30 secondes ; le briefing actuel est remplacé.",
+        "running_help": "Actualisation en cours. La page se recharge toute seule.",
+        "updated": "mis à jour à",
+        "quiet": "Rien de nouveau dans",
+        "read": "Lire le briefing",
+        "newer": "Jour suivant",
+        "older": "Jour précédent",
+        "latest": "Aujourd'hui",
+        "categories": "catégories",
+        "read_articles": "articles lus",
+        "tech": "Détails techniques",
+        "open_article": "Lire l'article",
+        "verify_tip": "Cherche ce que d'autres sources disent des principales affirmations de cet article (environ 1 minute).",
+        "verify_running": "Vérification en cours : extraction des affirmations, recherche d'autres sources, puis comparaison. Comptez environ une minute ; la page se recharge toute seule.",
+        "verify_back": "Retour au briefing",
+        "verify_legend": "Comment lire cette page ?",
+        "verify_partial": "Recherche partielle.",
+        "verify_partial_engines": "Certains moteurs de recherche n'ont pas répondu ({engines}) : des sources ont pu être manquées.",
+        "verify_partial_other": "Une recherche a échoué ou n'a rien renvoyé pour au moins une affirmation : des sources ont pu être manquées.",
+        "verify_claims": "affirmations vérifiées",
+        "sup_one": "source indépendante confirme",
+        "sup_many": "sources indépendantes confirment",
+        "con_one": "contredit",
+        "con_many": "contredisent",
+        "help_corroborated": "au moins deux sources indépendantes disent la même chose.",
+        "help_single_source": "une seule autre source le confirme.",
+        "help_contested": "au moins une source dit autre chose. Lisez les citations pour juger.",
+        "help_unverified": "aucune autre source trouvée. Cela ne veut pas dire que c'est faux.",
+        "help_origin": "Deux sites qui reprennent la même dépêche comptent pour une seule source.",
         "running": "En cours",
         "failed": "Échec",
         "empty": "Rien de nouveau",
@@ -63,9 +98,9 @@ TEXT = {
         "cost": "appels au modèle",
         "tokens": "jetons",
         "last_error": "Dernière erreur",
-        "verify": "Vérifier",
-        "verify_view": "Preuves",
-        "verify_title": "Vérification",
+        "verify": "Vérifier les faits",
+        "verify_view": "Voir la vérification",
+        "verify_title": "Vérification des faits",
         "verify_article": "Article vérifié",
         "verify_disclaimer": "Cette page montre ce que disent d'autres sources. Elle n'établit pas ce qui est vrai.",
         "verify_busy": "Une vérification est déjà en cours. Réessayez dans un instant.",
@@ -93,8 +128,42 @@ TEXT = {
         "bad_password": "Wrong password.",
         "too_many": "Too many attempts. Try again in a minute.",
         "logout": "Sign out",
-        "run": "Generate now",
-        "rerun": "Regenerate",
+        "run": "Refresh",
+        "run_title": "Refresh today's briefings?",
+        "run_help": "Panovist re-reads the articles FreshRSS received in the last 24 hours and rewrites the briefing of every category. It takes about 3 minutes and replaces today's briefings.",
+        "run_auto": "If you do nothing, a briefing is created every morning at {hour}:00.",
+        "run_confirm": "Start the refresh",
+        "rerun": "Refresh",
+        "rerun_title": "Refresh this category?",
+        "rerun_help": "Rewrites this briefing only, from the articles of the last 24 hours. It takes about 30 seconds and replaces the current briefing.",
+        "running_help": "Refresh in progress. This page reloads by itself.",
+        "updated": "updated at",
+        "quiet": "Nothing new in",
+        "read": "Read the briefing",
+        "newer": "Next day",
+        "older": "Previous day",
+        "latest": "Today",
+        "categories": "categories",
+        "read_articles": "articles read",
+        "tech": "Technical details",
+        "open_article": "Read the article",
+        "verify_tip": "Looks up what other sources say about the main claims of this article (about 1 minute).",
+        "verify_running": "Verification in progress: extracting the claims, searching for other sources, then comparing. It takes about a minute; this page reloads by itself.",
+        "verify_back": "Back to the briefing",
+        "verify_legend": "How to read this page",
+        "verify_partial": "Partial search.",
+        "verify_partial_engines": "Some search engines did not respond ({engines}): sources may have been missed.",
+        "verify_partial_other": "A search failed or returned nothing for at least one claim: sources may have been missed.",
+        "verify_claims": "claims checked",
+        "sup_one": "independent source supports",
+        "sup_many": "independent sources support",
+        "con_one": "contradicts",
+        "con_many": "contradict",
+        "help_corroborated": "at least two independent sources say the same thing.",
+        "help_single_source": "only one other source confirms it.",
+        "help_contested": "at least one source says otherwise. Read the quotes to judge.",
+        "help_unverified": "no other source found. That does not mean it is false.",
+        "help_origin": "Two sites running the same wire copy count as one source.",
         "running": "Running",
         "failed": "Failed",
         "empty": "Nothing new",
@@ -112,9 +181,9 @@ TEXT = {
         "cost": "model calls",
         "tokens": "tokens",
         "last_error": "Last error",
-        "verify": "Verify",
-        "verify_view": "Evidence",
-        "verify_title": "Verification",
+        "verify": "Check the facts",
+        "verify_view": "See the verification",
+        "verify_title": "Fact check",
         "verify_article": "Verified article",
         "verify_disclaimer": "This page shows what other sources say. It does not establish what is true.",
         "verify_busy": "A verification is already running. Try again in a moment.",
@@ -135,6 +204,36 @@ TEXT = {
         "st_unverified": "Unverified",
     },
 }
+
+
+MONTHS = {
+    "fr": "janvier février mars avril mai juin juillet août septembre octobre novembre décembre".split(),
+    "en": "January February March April May June July August September October November December".split(),
+}
+WEEKDAYS = {
+    "fr": "lundi mardi mercredi jeudi vendredi samedi dimanche".split(),
+    "en": "Monday Tuesday Wednesday Thursday Friday Saturday Sunday".split(),
+}
+HUES = 6
+STATUSES = ("corroborated", "single_source", "contested", "unverified")
+
+
+def long_date(day: str, language: str) -> str:
+    """'2026-12-08' -> 'Mardi 8 décembre 2026' / 'Tuesday, December 8, 2026'."""
+    try:
+        d = date.fromisoformat(day)
+    except ValueError:
+        return day
+    lang = language if language in MONTHS else "en"
+    weekday, month = WEEKDAYS[lang][d.weekday()], MONTHS[lang][d.month - 1]
+    if lang == "fr":
+        return f"{weekday.capitalize()} {d.day}{'er' if d.day == 1 else ''} {month} {d.year}"
+    return f"{weekday}, {month} {d.day}, {d.year}"
+
+
+def hue(category: str) -> int:
+    """Stable colour index of a category."""
+    return sum(category.encode()) % HUES
 
 
 def _safe_url(url: str) -> str:
@@ -203,6 +302,9 @@ def create_app(settings: Settings, verifier_factory: Callable[[Database], Verifi
     templates = Jinja2Templates(directory=HERE / "templates")
     text = TEXT.get(settings.language, TEXT["en"])
     tz = ZoneInfo(settings.timezone)
+    templates.env.filters["longdate"] = lambda day: long_date(day, settings.language)
+    templates.env.filters["clock"] = lambda ts: datetime.fromtimestamp(ts, tz).strftime("%H:%M") if ts else ""
+    templates.env.filters["hue"] = hue
     run_lock = threading.Lock()
     verify_lock = threading.Lock()
     searx = Searx(settings.searxng_url, min_interval=settings.searx_min_interval) if settings.verify_enabled else None
@@ -298,6 +400,7 @@ def create_app(settings: Settings, verifier_factory: Callable[[Database], Verifi
             "busy": run_lock.locked(),
             "last_error": state["last_error"],
             "verify_on": settings.verify_enabled,
+            "hour": settings.schedule_hour,
         }
         return templates.TemplateResponse(request, name, base | context)
 
@@ -357,9 +460,26 @@ def create_app(settings: Settings, verifier_factory: Callable[[Database], Verifi
         for b in db.briefings_for(day):
             stories = db.stories(b["id"])
             cards.append({"b": b, "headlines": [s["headline"] for s in stories], "n": len(stories)})
-        cards.sort(key=lambda c: (c["b"]["status"] not in ("running", "done", "failed"), c["b"]["category"].lower()))
+        cards.sort(key=lambda c: c["b"]["category"].lower())
         refresh = any(c["b"]["status"] == "running" for c in cards) or run_lock.locked()
-        return page(request, "day.html", day=day, cards=cards, days=db.days(), today=today(), refresh=refresh)
+        days = db.days()
+        at = days.index(day) if day in days else -1
+        return page(
+            request,
+            "day.html",
+            day=day,
+            cards=[c for c in cards if c["b"]["status"] != "empty"],
+            quiet=[c["b"]["category"] for c in cards if c["b"]["status"] == "empty"],
+            totals={
+                "stories": sum(c["n"] for c in cards),
+                "articles": sum(c["b"]["n_articles"] for c in cards),
+                "updated": max((c["b"]["finished_at"] or 0 for c in cards), default=0),
+            },
+            newer=days[at - 1] if at > 0 else "",
+            older=days[at + 1] if 0 <= at < len(days) - 1 else "",
+            today=today(),
+            refresh=refresh,
+        )
 
     @app.get("/d/{day}/{category}", response_class=HTMLResponse)
     def briefing_page(request: Request, day: str, category: str):
@@ -424,13 +544,19 @@ def create_app(settings: Settings, verifier_factory: Callable[[Database], Verifi
         if v is None:
             raise HTTPException(status_code=404)
         article = db.articles_by_id([v["article_id"]]).get(v["article_id"])
+        claims = evidence_view(db, vid) if v["status"] == "done" else []
+        back = ""
+        if article and db.briefing(article["first_day"], article["category"]):
+            back = f"/d/{article['first_day']}/{quote(article['category'])}"
         return page(
             request,
             "verification.html",
             v=v,
             article=article,
             article_url=_safe_url(article["url"]) if article else "",
-            claims=evidence_view(db, vid) if v["status"] == "done" else [],
+            claims=claims,
+            counts={k: sum(c["c"]["status"] == k for c in claims) for k in STATUSES},
+            back=back,
             engines=json.loads(v["engines_down"] or "[]"),
             refresh=v["status"] == "running",
         )

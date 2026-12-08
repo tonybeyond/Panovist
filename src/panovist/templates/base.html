@@ -10,13 +10,15 @@
 </head>
 <body>
   <header class="top">
-    <a class="brand" href="/">Panovist</a>
-    <nav>
-      {% block nav %}{% endblock %}
-      {% if auth %}
-      <form method="post" action="/logout"><input type="hidden" name="token" value="{{ csrf }}"><button class="link">{{ t.logout }}</button></form>
-      {% endif %}
-    </nav>
+    <div class="bar">
+      <a class="brand" href="/"><span class="mark" aria-hidden="true"></span>Panovist</a>
+      <nav>
+        {% block nav %}{% endblock %}
+        {% if auth %}
+        <form method="post" action="/logout"><input type="hidden" name="token" value="{{ csrf }}"><button class="ghost">{{ t.logout }}</button></form>
+        {% endif %}
+      </nav>
+    </div>
   </header>
   <main>
     {% if last_error %}<p class="notice bad">{{ t.last_error }} : {{ last_error }}</p>{% endif %}
