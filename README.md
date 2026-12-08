@@ -83,6 +83,8 @@ accepts a `*_FILE` variant holding the path of a file that contains the value.
 | `PANOVIST_MAX_PER_FEED` | `3` | In a category with several feeds, most stories a single feed may contribute (the briefing gets shorter rather than padded); `0` = no cap |
 | `PANOVIST_CLUSTER_THRESHOLD` | `0.82` | Cosine similarity above which two articles are the same story |
 | `PANOVIST_FETCH_FULLTEXT` | `true` | Fetch the page of shortlisted excerpt-only articles |
+| `PANOVIST_YOUTUBE_TRANSCRIPTS` | `true` | Summarise and verify a YouTube video from its subtitles (fetched from YouTube) instead of its description. Videos without subtitles keep their description; auto-generated subtitles can misspell names and figures |
+| `PANOVIST_TRANSCRIPT_CHARS` | `12000` | How much of a transcript the model reads, from the start of the video |
 | `PANOVIST_SEARXNG_URL` | | Base URL of a [SearXNG](https://docs.searxng.org) instance with the JSON format enabled; empty hides verification |
 | `PANOVIST_SEARX_MIN_INTERVAL` | `3.0` | Minimum seconds between two searches |
 | `PANOVIST_VERIFY_MAX_CLAIMS` | `5` | Claims checked per article |

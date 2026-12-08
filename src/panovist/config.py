@@ -48,6 +48,8 @@ class Settings(BaseSettings):
     # Full-text fetching of the articles that make it into a briefing
     fetch_fulltext: bool = True
     fulltext_min_chars: int = 600
+    youtube_transcripts: bool = True  # summarise a YouTube video from its subtitles instead of its description
+    transcript_chars: int = 12000  # how much of a transcript the model reads (from the start of the video)
     user_agent: str = "Panovist/0.1 (personal news briefing; self-hosted)"
 
     # Verification of an article against other sources (needs a SearXNG instance with the JSON format enabled)

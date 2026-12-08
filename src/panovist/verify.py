@@ -20,6 +20,7 @@ from .config import Settings
 from .db import Database
 from .evidence import independent_origins, quote_supported, site_of
 from .fetch import Fetcher
+from .youtube import Transcripts, transcript_for, video_id
 from .llm import LLM
 from .pipeline import LANGUAGES
 from .searx import SearchResult, Searx, SearxError
@@ -110,12 +111,15 @@ def merge_results(batches: list[list[SearchResult]], own_site: str, limit: int) 
 
 
 class Verifier:
-    def __init__(self, settings: Settings, db: Database, llm: LLM, searx: Searx, fetcher: Fetcher | None = None):
+    def __init__(self, settings: Settings, db: Database, llm: LLM, searx: Searx, fetcher: Fetcher | None = None,
+        transcripts: Transcripts | None = None,
+    ):
         self.s = settings
         self.db = db
         self.llm = llm
         self.searx = searx
         self.fetcher = fetcher
+        self.transcripts = transcripts
         self.language = LANGUAGES.get(settings.language, settings.language)
         self._pages: dict[str, tuple[str, bool]] = {}  # per verification: url -> (text, full text?)
 
@@ -145,8 +149,9 @@ class Verifier:
 
     def article_text(self, row) -> str:
         """Stored full text, else the fetched page, else the feed content; fails when too short."""
-        candidates = [lambda: row["fulltext"] or ""]
-        if self.fetcher and row["url"]:
+        video = bool(self.transcripts and video_id(row["url"] or ""))
+        candidates = [(lambda: transcript_for(row, self.db, self.transcripts)) if video else (lambda: row["fulltext"] or "")]
+        if self.fetcher and row["url"] and not video:
 
             def fetch() -> str:
                 text = self.fetcher.article_text(row["url"])
@@ -323,4 +328,5 @@ def build_verifier(settings: Settings, db: Database, searx: Searx) -> Verifier:
         timeout=settings.llm_timeout,
     )
     fetcher = Fetcher(settings.user_agent) if settings.fetch_fulltext else None
-    return Verifier(settings, db, llm, searx, fetcher)
+    transcripts = Transcripts([settings.language, "en"]) if settings.youtube_transcripts else None
+    return Verifier(settings, db, llm, searx, fetcher, transcripts)

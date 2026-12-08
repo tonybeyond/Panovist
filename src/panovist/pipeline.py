@@ -15,6 +15,7 @@ from .cluster import canonical_url, greedy_clusters
 from .config import Settings
 from .db import Database, blob_to_vector
 from .fetch import Fetcher
+from .youtube import Transcripts, transcript_for, video_id
 from .freshrss import FreshRSS
 from .llm import LLM
 
@@ -120,12 +121,15 @@ def pick_sources(cluster: Cluster, limit: int) -> list:
 
 
 class Briefer:
-    def __init__(self, settings: Settings, db: Database, fresh: FreshRSS, llm: LLM, fetcher: Fetcher | None = None):
+    def __init__(self, settings: Settings, db: Database, fresh: FreshRSS, llm: LLM, fetcher: Fetcher | None = None,
+        transcripts: Transcripts | None = None,
+    ):
         self.s = settings
         self.db = db
         self.fresh = fresh
         self.llm = llm
         self.fetcher = fetcher
+        self.transcripts = transcripts
         self.language = LANGUAGES.get(settings.language, settings.language)
 
     def categories(self) -> list[str]:
@@ -246,6 +250,10 @@ class Briefer:
         return [ordered[i] for i in cap_by_feed(feed_sets, limit, self.s.max_per_feed, refill=not several)]
 
     def _source_text(self, row) -> str:
+        if self.transcripts and video_id(row["url"] or ""):
+            # A watch page has no article text: the transcript, else the feed's description.
+            said = transcript_for(row, self.db, self.transcripts)
+            return said[: self.s.transcript_chars] if said else row["content"][:SOURCE_CHARS]
         text = row["fulltext"] or row["content"]
         if (
             self.fetcher
@@ -307,4 +315,5 @@ def build(settings: Settings, db: Database, model: str | None = None) -> Briefer
         timeout=settings.llm_timeout,
     )
     fetcher = Fetcher(settings.user_agent) if settings.fetch_fulltext else None
-    return Briefer(settings, db, fresh, llm, fetcher)
+    transcripts = Transcripts([settings.language, "en"]) if settings.youtube_transcripts else None
+    return Briefer(settings, db, fresh, llm, fetcher, transcripts)

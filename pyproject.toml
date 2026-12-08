@@ -17,6 +17,7 @@ dependencies = [
     "itsdangerous>=2.2",
     "python-multipart>=0.0.9",
     "tzdata>=2024.1",
+    "youtube-transcript-api>=1.2",
 ]
 
 [project.scripts]
