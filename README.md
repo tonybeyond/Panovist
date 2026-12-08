@@ -133,6 +133,18 @@ Limits:
 - Passages of the article are sent to SearXNG as search queries (and on to the engines it uses) and
   to the model, together with the text of the pages found. One verification runs at a time.
 
+## Coverage
+
+With `PANOVIST_SEARXNG_URL` set, every story also gets a **Coverage** button: who else is reporting it. Panovist
+searches the web for the headline, keeps the results that are about the same story (compared with the embedding
+model, `PANOVIST_COVERAGE_MIN_SIMILARITY`, default `0.45`), and lists the outlets found with their articles.
+
+In **Settings** you can keep a table of outlets, one `domain = label` per line (`lemonde.fr = centre gauche`). The
+labels are yours — orientation, ownership, country, anything — and Panovist does not rate outlets itself. With a
+table, the coverage page counts the outlets per label and lists the outlets of your table that the search did not
+find. That list is a hint, not a proof: a search engine missing an outlet does not mean it stayed silent. One
+search returns a limited number of results (`PANOVIST_COVERAGE_RESULTS`, default `30`, usually fewer in practice).
+
 ## Deep research
 
 With `PANOVIST_LDR_URL`, `PANOVIST_LDR_USER` and `PANOVIST_LDR_PASSWORD` set, every claim of a verification and

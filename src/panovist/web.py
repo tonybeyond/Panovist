@@ -26,6 +26,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from . import __version__
 from .config import Settings
+from .coverage import Coverer, build_coverer
 from .db import Database
 from .deepresearch import DeepResearch, DeepResearchError
 from .llm import LLM, LLMError
@@ -43,6 +44,7 @@ POLL_EVERY = 4  # seconds between two polls of the research service for one rese
 RESEARCH_TIMEOUT = 45 * 60
 QUERY_MAX = 500
 BACK_MAX = 200
+OUTLETS_MAX = 20000
 MODELS_TTL = 60  # seconds a list of models is reused
 MODELS_RETRY = 10  # seconds a failed listing is remembered
 MODELS_TIMEOUT = 4.0
@@ -142,6 +144,28 @@ TEXT = {
         "research_timeout": "Délai dépassé : la recherche ne s'est pas terminée en 45 minutes.",
         "research_disclaimer": "Ce rapport est rédigé automatiquement à partir de sources web et peut contenir des erreurs. Vérifiez les sources.",
         "research_service": "Ouvrir dans le service de recherche",
+        "coverage": "Couverture",
+        "coverage_tip": "Cherche sur le web quels médias parlent de ce sujet (environ 1 minute).",
+        "coverage_view": "Voir la couverture",
+        "coverage_kicker": "Couverture",
+        "coverage_back": "Retour au briefing",
+        "coverage_running": "Recherche en cours : recherche web, puis tri des résultats qui parlent du même sujet. Comptez environ une minute ; la page se recharge toute seule.",
+        "coverage_busy": "Une recherche de couverture est déjà en cours. Réessayez dans un instant.",
+        "coverage_one": "média trouvé",
+        "coverage_many": "médias trouvés",
+        "coverage_none": "Aucun média trouvé qui parle de ce sujet.",
+        "coverage_stats": "{kept} résultats pertinents sur {found} examinés.",
+        "coverage_labels": "Répartition par étiquette",
+        "coverage_unlabelled": "sans étiquette",
+        "coverage_outlets": "Médias trouvés",
+        "coverage_missing": "Non trouvés chez",
+        "coverage_missing_note": "Une recherche qui ne trouve pas un média ne prouve pas qu'il n'a pas traité le sujet.",
+        "outlets_title": "Médias suivis",
+        "outlets_intro": "Un média par ligne, au format « domaine = étiquette » (par exemple « gauche », « public », « centre »). Les étiquettes sont les vôtres : Panovist ne les juge pas. Les lignes vides et celles qui commencent par # sont ignorées. Sans étiquette, la page de couverture fonctionne quand même.",
+        "outlets_example": "Exemple : lemonde.fr = centre gauche",
+        "outlets_label": "Table des médias",
+        "outlets_save": "Enregistrer la table",
+        "outlets_bad": "Table trop longue (20 000 caractères au maximum).",
         "research_bad": "Question vide ou trop longue (500 caractères au maximum).",
         "model": "Modèle",
         "settings": "Réglages",
@@ -265,6 +289,28 @@ TEXT = {
         "research_timeout": "Timed out: the research did not finish within 45 minutes.",
         "research_disclaimer": "This report is machine-written from web sources and can be wrong. Check the sources.",
         "research_service": "Open in the research service",
+        "coverage": "Coverage",
+        "coverage_tip": "Searches the web for the outlets that cover this story (about 1 minute).",
+        "coverage_view": "View coverage",
+        "coverage_kicker": "Coverage",
+        "coverage_back": "Back to the briefing",
+        "coverage_running": "Search in progress: searching the web, then keeping the results about the same story. It takes about a minute; this page reloads by itself.",
+        "coverage_busy": "A coverage search is already running. Try again in a moment.",
+        "coverage_one": "outlet found",
+        "coverage_many": "outlets found",
+        "coverage_none": "No outlet found covering this story.",
+        "coverage_stats": "{kept} relevant results out of {found} examined.",
+        "coverage_labels": "Breakdown by label",
+        "coverage_unlabelled": "no label",
+        "coverage_outlets": "Outlets found",
+        "coverage_missing": "Not found at",
+        "coverage_missing_note": "A search that does not find an outlet does not prove it did not cover the story.",
+        "outlets_title": "Tracked outlets",
+        "outlets_intro": "One outlet per line, as \"domain = label\" (for example \"left\", \"public\", \"centre\"). The labels are yours: Panovist does not judge them. Blank lines and lines starting with # are ignored. With no labels, the coverage page still works.",
+        "outlets_example": "Example: lemonde.fr = centre left",
+        "outlets_label": "Outlets table",
+        "outlets_save": "Save the table",
+        "outlets_bad": "Table too long (20,000 characters at most).",
         "research_bad": "Empty or too long a question (500 characters at most).",
         "model": "Model",
         "settings": "Settings",
@@ -356,7 +402,7 @@ def human_duration(seconds: int) -> str:
     return f"{seconds // 3600}\u00a0h {seconds % 3600 // 60:02d}\u00a0min"
 
 
-def story_view(story, articles: dict, latest: dict[str, int] | None = None) -> dict:
+def story_view(story, articles: dict, latest: dict[str, int] | None = None, covered: dict[str, int] | None = None) -> dict:
     """Number the cited sources of a story and attach them to its sentences."""
     numbers: dict[str, int] = {}
     sentences = []
@@ -382,6 +428,8 @@ def story_view(story, articles: dict, latest: dict[str, int] | None = None) -> d
     cited = [source(aid, n) for aid, n in numbers.items()]
     others = [source(aid) for aid in json.loads(story["article_ids"]) if aid in articles and aid not in numbers]
     return {
+        "id": story["id"],
+        "coverage": (covered or {}).get(story["headline"]),
         "rank": story["rank"],
         "headline": story["headline"],
         "why": story["why"],
@@ -417,6 +465,7 @@ def create_app(
     settings: Settings,
     verifier_factory: Callable[[Database], Verifier] | None = None,
     research_client: DeepResearch | None = None,
+    coverer_factory: Callable[[Database], Coverer] | None = None,
     models_provider: Callable[[], list[str]] | None = None,
 ) -> FastAPI:
     db = Database(settings.db_path)
@@ -429,6 +478,7 @@ def create_app(
     templates.env.filters["squash"] = squash
     run_lock = threading.Lock()
     verify_lock = threading.Lock()
+    coverage_lock = threading.Lock()
     searx = Searx(settings.searxng_url, min_interval=settings.searx_min_interval) if settings.verify_enabled else None
     research = research_client
     if research is None and settings.research_enabled:
@@ -556,6 +606,7 @@ def create_app(
             "busy": run_lock.locked(),
             "last_error": state["last_error"],
             "verify_on": settings.verify_enabled,
+            "coverage_on": settings.verify_enabled,
             "research_on": settings.research_enabled,
             "hour": settings.schedule_hour,
             "show_settings": name != "login.html",
@@ -654,7 +705,8 @@ def create_app(
         latest = {}
         if settings.verify_enabled:
             latest = {aid: v["id"] for aid in articles if (v := db.latest_verification(aid))}
-        views = [story_view(s, articles, latest) for s in stories]
+        covered = db.latest_coverages([s["headline"] for s in stories]) if settings.verify_enabled else {}
+        views = [story_view(s, articles, latest, covered) for s in stories]
         others: list[str] = []
         if b["status"] == "done":
             models, _ = list_models()
@@ -761,7 +813,17 @@ def create_app(
             current=settings.llm_model if gone else chosen or settings.llm_model,
             default=settings.llm_model,
             gone=gone,
+            outlets=db.get_setting("outlets"),
         )
+
+    @app.post("/settings/outlets")
+    def save_outlets(request: Request, token: str = Form(""), outlets: str = Form("")):
+        guard(request)
+        check_csrf(request, token)
+        if len(outlets) > OUTLETS_MAX:
+            raise HTTPException(status_code=400, detail=text["outlets_bad"])
+        db.set_setting("outlets", outlets)
+        return RedirectResponse("/settings", status_code=303)
 
     @app.post("/settings")
     def save_settings(request: Request, token: str = Form(""), model: str = Form(""), back: str = Form("")):
@@ -832,6 +894,51 @@ def create_app(
             vid=vid,
             researched=researched([squash(c["c"]["text"]) for c in claims]),
         )
+
+    def run_coverage(cid: int) -> None:
+        try:
+            (coverer_factory or (lambda d: build_coverer(settings, d, searx)))(db).run(cid)
+        except Exception as exc:  # e.g. the model client cannot be built: the page must still end in a state
+            log.exception("coverage %s failed", cid)
+            db.finish_coverage(cid, "failed", f"{type(exc).__name__}: {exc}")
+        finally:
+            coverage_lock.release()
+
+    @app.post("/coverage")
+    def start_coverage(request: Request, token: str = Form(""), story: str = Form(""), back: str = Form("")):
+        guard(request)
+        if not settings.verify_enabled:
+            raise HTTPException(status_code=404)
+        check_csrf(request, token)
+        rows = db.story(int(story)) if story.isdigit() else None
+        if rows is None:
+            raise HTTPException(status_code=404)
+        if not coverage_lock.acquire(blocking=False):
+            running = db.running_coverage()
+            if running:
+                return RedirectResponse(f"/c/{running['id']}", status_code=303)
+            raise HTTPException(status_code=503, detail=text["coverage_busy"])
+        try:
+            sentences = " ".join(x["text"] for x in json.loads(rows["sentences"]))
+            context = f"{rows['headline']}. {sentences}".strip()
+            cid = db.start_coverage(rows["headline"], context, local_path(back) or "/")
+            threading.Thread(target=run_coverage, args=(cid,), daemon=True).start()
+        except Exception:
+            coverage_lock.release()
+            raise
+        return RedirectResponse(f"/c/{cid}", status_code=303)
+
+    @app.get("/c/{cid}", response_class=HTMLResponse)
+    def coverage_page(request: Request, cid: int):
+        guard(request)
+        c = db.coverage(cid) if settings.verify_enabled else None
+        if c is None:
+            raise HTTPException(status_code=404)
+        results = json.loads(c["results"] or "{}") if c["status"] == "done" else {}
+        for o in results.get("outlets", []):
+            for a in o["articles"]:
+                a["url"] = _safe_url(a["url"])
+        return page(request, "coverage.html", c=c, results=results, refresh=c["status"] == "running")
 
     @app.post("/research")
     def start_research(request: Request, token: str = Form(""), query: str = Form(""), back: str = Form("")):

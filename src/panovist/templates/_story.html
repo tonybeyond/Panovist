@@ -9,6 +9,16 @@
             <button class="chip" title="{{ t.verify_tip }}">{{ t.verify }}</button>
           </form>
         </span>{% endif %}{% endmacro %}
+{% macro cover(s, back) %}{% if coverage_on and s.id %}
+<span class="actions dig">
+  {% if s.coverage %}<a class="chip ok" href="/c/{{ s.coverage }}">{{ t.coverage_view }}</a>{% endif %}
+  <form method="post" action="/coverage">
+    <input type="hidden" name="token" value="{{ csrf }}">
+    <input type="hidden" name="story" value="{{ s.id }}">
+    <input type="hidden" name="back" value="{{ back }}">
+    <button class="chip" title="{{ t.coverage_tip }}">{{ t.coverage }}</button>
+  </form>
+</span>{% endif %}{% endmacro %}
 {% macro story(s, base="", p="", full=true, h="h2") %}
 <article class="story" id="{{ p }}story-{{ s.rank }}">
   <{{ h }}><span class="rank">{{ s.rank }}</span>{{ s.headline }}</{{ h }}>
@@ -30,7 +40,7 @@
     </li>
     {% endfor %}
   </ol>
-  {% if full %}{{ dig(s.headline, base ~ "#story-" ~ s.rank) }}{% endif %}
+  {% if full %}{{ dig(s.headline, base ~ "#story-" ~ s.rank) }}{{ cover(s, base ~ "#story-" ~ s.rank) }}{% endif %}
   {% if full and s.others %}
   <details class="others"><summary>{{ t.more }} ({{ s.others | length }})</summary>
     <ul class="sources">

@@ -24,4 +24,15 @@
   <button>{{ t.settings_save }}</button>
 </form>
 {% endif %}
+<section class="outlets">
+  <h2>{{ t.outlets_title }}</h2>
+  <p class="lede">{{ t.outlets_intro }}</p>
+  <p class="hint"><code>{{ t.outlets_example }}</code></p>
+  <form class="choices" method="post" action="/settings/outlets">
+    <input type="hidden" name="token" value="{{ csrf }}">
+    <label class="visually-hidden" for="outlets">{{ t.outlets_label }}</label>
+    <textarea id="outlets" name="outlets" rows="10" maxlength="20000" spellcheck="false">{{ outlets }}</textarea>
+    <button>{{ t.outlets_save }}</button>
+  </form>
+</section>
 {% endblock %}

@@ -60,6 +60,8 @@ class Settings(BaseSettings):
     searx_min_interval: float = 3.0
     verify_max_claims: int = 5
     verify_results: int = 4
+    coverage_min_similarity: float = 0.45  # cosine similarity above which a search result counts as the same story
+    coverage_results: int = 30  # search results considered when looking for the outlets covering a story
 
     # Deep research hand-off (a self-hosted local-deep-research service; empty hides the feature)
     ldr_url: str = ""

@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}{{ t.coverage_kicker }} · Panovist{% endblock %}
+{% block main %}
+<header class="hero">
+  {% if c.back %}<a class="back" href="{{ c.back }}">← {{ t.coverage_back }}</a>{% endif %}
+  <p class="kicker">{{ t.coverage_kicker }}</p>
+  <h1 class="small">{{ c.query }}</h1>
+</header>
+{% if c.status == "running" %}<p class="notice info">{{ t.coverage_running }}</p>{% endif %}
+{% if c.status == "failed" %}<p class="notice bad">{{ t.failed }} : {{ c.error }}</p>{% endif %}
+{% if c.status == "done" %}
+{% set n = results.outlets | length %}
+<div class="summary">
+  <span class="pill {{ 'corroborated' if n else '' }}">{% if n %}{{ n }} {{ t.coverage_one if n == 1 else t.coverage_many }}{% else %}{{ t.coverage_none }}{% endif %}</span>
+</div>
+<p class="notice plain">{{ t.coverage_stats | replace("{kept}", results.kept | string) | replace("{found}", results.found | string) }}</p>
+{% if results.labels and (results.labels | length > 1 or results.labels[0].label) %}
+<section class="refs">
+  <h2>{{ t.coverage_labels }}</h2>
+  <p class="labels">
+    {% for l in results.labels %}<span class="pill">{{ l.label or t.coverage_unlabelled }} · {{ l.count }}</span> {% endfor %}
+  </p>
+</section>
+{% endif %}
+{% if results.outlets %}
+<section class="refs">
+  <h2>{{ t.coverage_outlets }}</h2>
+  <ul class="sources">
+    {% for o in results.outlets %}
+    <li>
+      <span class="what">
+        <span class="site">{{ o.site }}</span>{% if o.label %} <span class="chip ok">{{ o.label }}</span>{% endif %}
+        {% for a in o.articles %}
+        <span class="feed">{% if a.url %}<a href="{{ a.url }}" rel="noopener noreferrer" target="_blank">{{ a.title or a.url }}</a>{% else %}{{ a.title }}{% endif %}</span>
+        {% endfor %}
+      </span>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+{% if results.missing %}
+<section class="refs">
+  <h2>{{ t.coverage_missing }}</h2>
+  <p class="hint">{{ t.coverage_missing_note }}</p>
+  <p class="labels">
+    {% for m in results.missing %}<span class="pill">{{ m.site }}{% if m.label %} · {{ m.label }}{% endif %}</span> {% endfor %}
+  </p>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

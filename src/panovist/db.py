@@ -115,6 +115,18 @@ CREATE TABLE IF NOT EXISTS researches (
 );
 CREATE INDEX IF NOT EXISTS researches_query ON researches (query, id);
 
+CREATE TABLE IF NOT EXISTS coverages (
+    id INTEGER PRIMARY KEY,
+    query TEXT NOT NULL,
+    context TEXT NOT NULL,
+    back TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    status TEXT NOT NULL,            -- running | done | failed
+    error TEXT NOT NULL DEFAULT '',
+    results TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS coverages_query ON coverages (query, id);
+
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -139,6 +151,9 @@ class Database:
             )
             self._conn.execute(
                 "UPDATE verifications SET status='failed', error='interrupted by a restart' WHERE status='running'"
+            )
+            self._conn.execute(
+                "UPDATE coverages SET status='failed', error='interrupted by a restart' WHERE status='running'"
             )
             self._conn.commit()
 
@@ -275,6 +290,10 @@ class Database:
     def stories(self, bid: int) -> list[sqlite3.Row]:
         return self._q("SELECT * FROM stories WHERE briefing_id=? ORDER BY rank", (bid,))
 
+    def story(self, sid: int) -> sqlite3.Row | None:
+        rows = self._q("SELECT * FROM stories WHERE id=?", (sid,))
+        return rows[0] if rows else None
+
     def days(self, limit: int = 60) -> list[str]:
         rows = self._q("SELECT DISTINCT day FROM briefings WHERE variant='' ORDER BY day DESC LIMIT ?", (limit,))
         return [r["day"] for r in rows]
@@ -371,6 +390,39 @@ class Database:
             rows = self._q(f"SELECT query, MAX(id) AS id FROM researches WHERE query IN ({marks}) GROUP BY query", tuple(chunk))
             out.update({r["query"]: r["id"] for r in rows})
         return out
+
+    # --- coverages ----------------------------------------------------
+
+    def start_coverage(self, query: str, context: str, back: str) -> int:
+        return self._x(
+            "INSERT INTO coverages (query, context, back, created, status) VALUES (?,?,?,?, 'running')",
+            (query, context, back, int(time.time())),
+        )
+
+    def coverage(self, cid: int) -> sqlite3.Row | None:
+        rows = self._q("SELECT * FROM coverages WHERE id=?", (cid,))
+        return rows[0] if rows else None
+
+    def finish_coverage(self, cid: int, status: str, error: str = "", results: dict | None = None) -> None:
+        self._x(
+            "UPDATE coverages SET status=?, error=?, results=? WHERE id=?",
+            (status, error[:2000], json.dumps(results or {}, ensure_ascii=False), cid),
+        )
+
+    def latest_coverages(self, queries: list[str]) -> dict[str, int]:
+        """Id of the most recent coverage of each exact query."""
+        out: dict[str, int] = {}
+        uniq = sorted(set(queries))
+        for i in range(0, len(uniq), 500):
+            chunk = uniq[i : i + 500]
+            marks = ",".join("?" * len(chunk))
+            rows = self._q(f"SELECT query, MAX(id) AS id FROM coverages WHERE query IN ({marks}) GROUP BY query", tuple(chunk))
+            out.update({r["query"]: r["id"] for r in rows})
+        return out
+
+    def running_coverage(self) -> sqlite3.Row | None:
+        rows = self._q("SELECT * FROM coverages WHERE status='running' ORDER BY id LIMIT 1")
+        return rows[0] if rows else None
 
 
 def blob_to_vector(blob: bytes) -> np.ndarray:

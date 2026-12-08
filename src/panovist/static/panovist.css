@@ -318,3 +318,14 @@ main.wide > .notice, .col .notice { max-width: none; }
 @media (max-width: 900px) {
   .compare { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* --- coverage and outlets table ------------------------------------------------------------ */
+.labels { margin: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.outlets { max-width: 46rem; margin: 34px auto 0; }
+.outlets h2 { font-size: 19px; margin: 0 0 6px; }
+.outlets .hint { margin: 8px 0 14px; }
+.outlets textarea {
+  width: 100%; box-sizing: border-box; font: 14px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 12px 14px;
+  border-radius: 12px; border: 1px solid var(--line); background: var(--surface); color: var(--text); resize: vertical;
+}
+.outlets textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
