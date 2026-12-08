@@ -13,6 +13,8 @@ import httpx
 class DeepResearchError(RuntimeError):
     """Error raised by the local-deep-research client."""
 
+    busy = False  # True when the service only asks to come back later (sign-in limit)
+
 
 @dataclass(frozen=True)
 class Progress:
@@ -305,6 +307,12 @@ class DeepResearch:
                 "csrf_token": form_csrf,
             },
         )
+
+        if login_response.status_code == 429:
+            # The service allows few sign-ins per quarter of an hour and address; nothing is wrong with the account.
+            error = DeepResearchError("the research service is limiting sign-ins for now")
+            error.busy = True
+            raise error
 
         if self._login_was_refused(login_response):
             raise DeepResearchError("credentials refused by the research service")

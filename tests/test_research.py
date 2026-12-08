@@ -252,3 +252,19 @@ def test_numbered_citation_links_of_a_report_are_rendered():
     assert '<a href="https://a.example/x%5Fy.html" rel="noopener noreferrer" target="_blank">[24]</a>' in out
     assert '<a href="https://b.example/z" rel="noopener noreferrer" target="_blank">[1]</a>' in out
     assert "javascript" not in out and "[3]" in out and "fin [2]." in out
+
+
+def test_sign_in_limit_is_reported_as_come_back_later():
+    import httpx
+
+    from panovist.deepresearch import DeepResearch, DeepResearchError
+
+    def handler(request):
+        if request.method == "GET":
+            return httpx.Response(200, text='<form action="/auth/login"><input name="csrf_token" value="t"></form>')
+        return httpx.Response(429, text="Too Many Requests")
+
+    client = DeepResearch("http://ldr.test", "u", "p", client=httpx.Client(transport=httpx.MockTransport(handler)))
+    with pytest.raises(DeepResearchError) as caught:
+        client.start("question")
+    assert caught.value.busy and not DeepResearchError("x").busy

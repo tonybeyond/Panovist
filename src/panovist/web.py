@@ -138,6 +138,7 @@ TEXT = {
         "research_running": "Recherche en cours. Elle prend en général plusieurs minutes. La page se recharge toute seule et vous pouvez la quitter : la recherche continue, vous la retrouverez ici.",
         "research_progress": "Avancement",
         "research_soft": "Le service de recherche ne répond pas pour le moment ; nouvel essai automatique.",
+        "research_busy": "Le service de recherche limite les connexions pour l'instant. Réessayez dans un quart d'heure.",
         "research_timeout": "Délai dépassé : la recherche ne s'est pas terminée en 45 minutes.",
         "research_disclaimer": "Ce rapport est rédigé automatiquement à partir de sources web et peut contenir des erreurs. Vérifiez les sources.",
         "research_service": "Ouvrir dans le service de recherche",
@@ -259,6 +260,7 @@ TEXT = {
         "research_running": "Research in progress. It usually takes several minutes. This page reloads by itself and you can leave it: the research goes on and you will find it here.",
         "research_progress": "Progress",
         "research_soft": "The research service is not answering right now; retrying automatically.",
+        "research_busy": "The research service is limiting sign-ins for now. Try again in a quarter of an hour.",
         "research_timeout": "Timed out: the research did not finish within 45 minutes.",
         "research_disclaimer": "This report is machine-written from web sources and can be wrong. Check the sources.",
         "research_service": "Open in the research service",
@@ -840,7 +842,7 @@ def create_app(
         try:
             rid = db.start_research(query, back, research.start(query))
         except DeepResearchError as exc:
-            rid = db.start_research(query, back, "", "failed", str(exc))
+            rid = db.start_research(query, back, "", "failed", text["research_busy"] if exc.busy else str(exc))
         return RedirectResponse(f"/r/{rid}", status_code=303)
 
     def poll_research(r) -> str:
