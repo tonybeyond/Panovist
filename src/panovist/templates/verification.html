@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ t.verify_title }} · Panovist{% endblock %}
+{% from "_research.html" import dig with context %}
 {% macro evidence(label, items, kind) %}{% if items %}
   <div class="side {{ kind }}">
     <h3>{{ label }}</h3>
@@ -64,11 +65,12 @@
   {{ evidence(t.verify_contradicts, c.contradicts, "contradicts") }}
   {% if not c.supports and not c.contradicts %}<p class="none">{{ t.verify_none }}</p>{% endif %}
   {% if c.unrelated %}<p class="hint">{{ c.unrelated }} {{ t.verify_irrelevant }}.</p>{% endif %}
+  {{ dig(c.c.text, "/v/" ~ vid) }}
 </section>
 {% endfor %}
 {% if v.llm_calls %}
 <details class="tech"><summary>{{ t.tech }}</summary>
-  <p>{{ v.llm_calls }} {{ t.cost }} · {{ v.tokens_in + v.tokens_out }} {{ t.tokens }}</p>
+  <p>{{ v.llm_calls }} {{ t.cost }} · {{ v.tokens_in + v.tokens_out }} {{ t.tokens }}{% if engines %} · {{ t.verify_engines }} : {{ engines | join(", ") }}{% endif %}</p>
 </details>
 {% endif %}
 {% endblock %}

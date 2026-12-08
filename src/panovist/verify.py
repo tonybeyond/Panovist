@@ -29,6 +29,9 @@ log = logging.getLogger("panovist")
 MIN_TEXT = 300
 ARTICLE_CHARS = 12000
 EVIDENCE_CHARS = 6000
+SEARCH_CATEGORIES = "general,news"  # news engines roughly triple the number of distinct sites
+SEARCH_POOL = 30  # results kept per query before merging; the per-claim limit applies after
+MIN_ENGINES = 2  # coverage is called incomplete when fewer engines than this returned results
 MIN_EVIDENCE_CHARS = 200  # a fetched page shorter than this is treated as a failed extraction
 
 UNTRUSTED_TEXT = (
@@ -76,6 +79,7 @@ class Doc:
 class Search:
     docs: list[SearchResult] = field(default_factory=list)
     engines_down: set[str] = field(default_factory=set)
+    engines_ok: set[str] = field(default_factory=set)
     attempted: int = 0
     failed: int = 0
 
@@ -187,12 +191,15 @@ class Verifier:
                 continue
             info.attempted += 1
             try:
-                outcome = self.searx.search(query, language=language, max_results=self.s.verify_results)
+                outcome = self.searx.search(
+                    query, language=language, categories=SEARCH_CATEGORIES, max_results=SEARCH_POOL
+                )
             except SearxError as exc:
                 info.failed += 1
                 log.warning("search failed: %s", exc)
                 continue
             info.engines_down.update(e.split(":")[0].strip() for e in outcome.unresponsive)  # engine name only
+            info.engines_ok.update(e for r in outcome.results for e in r.engines)
             batches.append(list(outcome.results))
         return merge_results(batches, own_site, self.s.verify_results), info
 
@@ -252,6 +259,7 @@ class Verifier:
         own_site = site_of(row["url"])
         when = datetime.fromtimestamp(row["published"], UTC).date().isoformat() if row["published"] else ""
         engines: set[str] = set()
+        answered: set[str] = set()
         attempted = failed = 0
         degraded = False
         for position, claim in enumerate(claims, 1):
@@ -259,7 +267,9 @@ class Verifier:
             attempted += info.attempted
             failed += info.failed
             engines |= info.engines_down
-            degraded |= bool(info.engines_down) or bool(info.failed) or not results
+            answered |= info.engines_ok
+            # A blocked engine alone is routine; coverage is incomplete when a query failed or found nothing.
+            degraded |= bool(info.failed) or not results
             docs = []
             for r in results:
                 body, full = self.evidence_text(r)
@@ -269,7 +279,8 @@ class Verifier:
             self._store(vid, position, claim, judged)
         if attempted == 0 or failed == attempted:
             raise VerificationError("Every search failed; check the SearXNG instance.")
-        return {"degraded": int(degraded), "engines_down": json.dumps(sorted(engines), ensure_ascii=False)}
+        degraded |= len(answered) < MIN_ENGINES
+        return {"degraded": int(degraded), "engines_down": json.dumps(sorted(engines - answered), ensure_ascii=False)}
 
     def _store(self, vid: int, position: int, claim: Claim, judged: list[tuple[Doc, str, str]]) -> None:
         groups: dict[str, dict[int, int]] = {}  # stance -> index in `judged` -> origin group number

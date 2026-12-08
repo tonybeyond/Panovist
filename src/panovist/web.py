@@ -21,11 +21,14 @@ from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup
 from starlette.middleware.sessions import SessionMiddleware
 
 from . import __version__
 from .config import Settings
 from .db import Database
+from .deepresearch import DeepResearch, DeepResearchError
+from .mdlite import render
 from .pipeline import build
 from .searx import Searx
 from .verify import Verifier, build_verifier
@@ -35,6 +38,10 @@ HERE = Path(__file__).parent
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 RETRY_AFTER = 30 * 60
 SESSION_DAYS = 7
+POLL_EVERY = 4  # seconds between two polls of the research service for one research
+RESEARCH_TIMEOUT = 45 * 60
+QUERY_MAX = 500
+BACK_MAX = 200
 
 TEXT = {
     "fr": {
@@ -119,6 +126,18 @@ TEXT = {
         "st_single_source": "Source unique",
         "st_contested": "Contestée",
         "st_unverified": "Non vérifiée",
+        "research": "Approfondir",
+        "research_tip": "Lance une recherche web plus longue, en plusieurs étapes, sur ce sujet (plusieurs minutes).",
+        "research_view": "Voir la recherche",
+        "research_kicker": "Recherche approfondie",
+        "research_back": "Retour",
+        "research_running": "Recherche en cours. Elle prend en général plusieurs minutes. La page se recharge toute seule et vous pouvez la quitter : la recherche continue, vous la retrouverez ici.",
+        "research_progress": "Avancement",
+        "research_soft": "Le service de recherche ne répond pas pour le moment ; nouvel essai automatique.",
+        "research_timeout": "Délai dépassé : la recherche ne s'est pas terminée en 45 minutes.",
+        "research_disclaimer": "Ce rapport est rédigé automatiquement à partir de sources web et peut contenir des erreurs. Vérifiez les sources.",
+        "research_service": "Ouvrir dans le service de recherche",
+        "research_bad": "Question vide ou trop longue (500 caractères au maximum).",
     },
     "en": {
         "title": "Briefing",
@@ -202,6 +221,18 @@ TEXT = {
         "st_single_source": "Single source",
         "st_contested": "Contested",
         "st_unverified": "Unverified",
+        "research": "Dig deeper",
+        "research_tip": "Starts a longer, multi-step web research on this topic (several minutes).",
+        "research_view": "See the research",
+        "research_kicker": "Deep research",
+        "research_back": "Back",
+        "research_running": "Research in progress. It usually takes several minutes. This page reloads by itself and you can leave it: the research goes on and you will find it here.",
+        "research_progress": "Progress",
+        "research_soft": "The research service is not answering right now; retrying automatically.",
+        "research_timeout": "Timed out: the research did not finish within 45 minutes.",
+        "research_disclaimer": "This report is machine-written from web sources and can be wrong. Check the sources.",
+        "research_service": "Open in the research service",
+        "research_bad": "Empty or too long a question (500 characters at most).",
     },
 }
 
@@ -238,6 +269,21 @@ def hue(category: str) -> int:
 
 def _safe_url(url: str) -> str:
     return url if url.startswith(("http://", "https://")) else ""
+
+
+def squash(query: str) -> str:
+    """Strip and collapse whitespace: the form a research query is stored and looked up in."""
+    return " ".join(query.split())
+
+
+def local_path(back: str) -> str:
+    """The path to return to after a research, or "" when it is not a plain local path."""
+    ok = back.startswith("/") and not back.startswith("//") and "\\" not in back and len(back) <= BACK_MAX
+    return back if ok and back.isprintable() else ""
+
+
+def now() -> float:
+    return time.time()
 
 
 def story_view(story, articles: dict, latest: dict[str, int] | None = None) -> dict:
@@ -297,7 +343,11 @@ def evidence_view(db: Database, vid: int) -> list[dict]:
     return out
 
 
-def create_app(settings: Settings, verifier_factory: Callable[[Database], Verifier] | None = None) -> FastAPI:
+def create_app(
+    settings: Settings,
+    verifier_factory: Callable[[Database], Verifier] | None = None,
+    research_client: DeepResearch | None = None,
+) -> FastAPI:
     db = Database(settings.db_path)
     templates = Jinja2Templates(directory=HERE / "templates")
     text = TEXT.get(settings.language, TEXT["en"])
@@ -305,9 +355,15 @@ def create_app(settings: Settings, verifier_factory: Callable[[Database], Verifi
     templates.env.filters["longdate"] = lambda day: long_date(day, settings.language)
     templates.env.filters["clock"] = lambda ts: datetime.fromtimestamp(ts, tz).strftime("%H:%M") if ts else ""
     templates.env.filters["hue"] = hue
+    templates.env.filters["squash"] = squash
     run_lock = threading.Lock()
     verify_lock = threading.Lock()
     searx = Searx(settings.searxng_url, min_interval=settings.searx_min_interval) if settings.verify_enabled else None
+    research = research_client
+    if research is None and settings.research_enabled:
+        research = DeepResearch(settings.ldr_url, settings.ldr_user, settings.research_password)
+    polls: dict[int, tuple[float, str]] = {}  # research id -> (last poll time, soft notice)
+    polls_lock = threading.Lock()
     state = {"last_error": "", "last_attempt": 0.0}
     failures: dict[str, list[float]] = {}
     failures_lock = threading.Lock()
@@ -400,6 +456,7 @@ def create_app(settings: Settings, verifier_factory: Callable[[Database], Verifi
             "busy": run_lock.locked(),
             "last_error": state["last_error"],
             "verify_on": settings.verify_enabled,
+            "research_on": settings.research_enabled,
             "hour": settings.schedule_hour,
         }
         return templates.TemplateResponse(request, name, base | context)
@@ -481,6 +538,9 @@ def create_app(settings: Settings, verifier_factory: Callable[[Database], Verifi
             refresh=refresh,
         )
 
+    def researched(queries: list[str]) -> dict[str, int]:
+        return db.latest_researches(queries) if settings.research_enabled else {}
+
     @app.get("/d/{day}/{category}", response_class=HTMLResponse)
     def briefing_page(request: Request, day: str, category: str):
         guard(request)
@@ -495,7 +555,14 @@ def create_app(settings: Settings, verifier_factory: Callable[[Database], Verifi
             latest = {aid: v["id"] for aid in articles if (v := db.latest_verification(aid))}
         views = [story_view(s, articles, latest) for s in stories]
         return page(
-            request, "briefing.html", day=day, b=b, stories=views, refresh=b["status"] == "running", today=today()
+            request,
+            "briefing.html",
+            day=day,
+            b=b,
+            stories=views,
+            refresh=b["status"] == "running",
+            today=today(),
+            researched=researched([squash(s["headline"]) for s in views]),
         )
 
     @app.post("/run")
@@ -559,6 +626,78 @@ def create_app(settings: Settings, verifier_factory: Callable[[Database], Verifi
             back=back,
             engines=json.loads(v["engines_down"] or "[]"),
             refresh=v["status"] == "running",
+            vid=vid,
+            researched=researched([squash(c["c"]["text"]) for c in claims]),
+        )
+
+    @app.post("/research")
+    def start_research(request: Request, token: str = Form(""), query: str = Form(""), back: str = Form("")):
+        guard(request)
+        if not settings.research_enabled:
+            raise HTTPException(status_code=404)
+        check_csrf(request, token)
+        query = squash(query)
+        if not query or len(query) > QUERY_MAX:
+            raise HTTPException(status_code=400, detail=text["research_bad"])
+        back = local_path(back)
+        try:
+            rid = db.start_research(query, back, research.start(query))
+        except DeepResearchError as exc:
+            rid = db.start_research(query, back, "", "failed", str(exc))
+        return RedirectResponse(f"/r/{rid}", status_code=303)
+
+    def poll_research(r) -> str:
+        """Advance a running research (at most one poll per POLL_EVERY seconds); returns a soft notice."""
+        rid, t = r["id"], now()
+        with polls_lock:
+            last, notice = polls.get(rid, (0.0, ""))
+            if t - last < POLL_EVERY:
+                return notice
+            polls[rid] = (t, notice)
+        try:
+            progress = research.progress(r["remote_id"])
+            if progress.state == "failed":
+                db.finish_research(rid, "failed", progress.error or text["failed"])
+            elif progress.state == "done":
+                report = research.report(r["remote_id"])
+                db.finish_research(rid, "done", report=report.markdown, sources=[list(x) for x in report.sources])
+                db.update_research(rid, percent=100)
+            else:
+                db.update_research(rid, percent=progress.percent)
+            notice = ""
+        except DeepResearchError as exc:
+            if t - r["created"] > RESEARCH_TIMEOUT:
+                db.finish_research(rid, "failed", text["research_timeout"])
+                notice = ""
+            else:
+                notice = f"{text['research_soft']} ({exc})"
+        with polls_lock:
+            if db.research(rid)["status"] == "running":
+                polls[rid] = (t, notice)
+            else:
+                polls.pop(rid, None)
+        return notice
+
+    @app.get("/r/{rid}", response_class=HTMLResponse)
+    def research_page(request: Request, rid: int):
+        guard(request)
+        r = db.research(rid) if settings.research_enabled else None
+        if r is None:
+            raise HTTPException(status_code=404)
+        notice = poll_research(r) if r["status"] == "running" else ""
+        r = db.research(rid)
+        done = r["status"] == "done"
+        sources = [{"url": _safe_url(u), "title": ti} for u, ti in json.loads(r["sources"])] if done else []
+        public = settings.ldr_public_url.strip().rstrip("/")
+        return page(
+            request,
+            "research.html",
+            r=r,
+            report_html=Markup(render(r["report"])) if done else "",  # mdlite output is the only trusted markup
+            sources=sources,
+            service_url=f"{public}/results/{quote(r['remote_id'], safe='')}" if _safe_url(public) and r["remote_id"] else "",
+            notice=notice,
+            refresh=r["status"] == "running",
         )
 
     return app

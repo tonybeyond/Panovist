@@ -263,3 +263,20 @@ def test_merge_results_drops_hostless_and_own_site_urls():
     a = [r("http:///go/v1/abc"), r("https://www.own.example/1"), r("https://a.example/1"), r("https://c.example/1")]
     b = [r("https://b.example/1"), r("https://a.example/1")]
     assert [x.url for x in merge_results([a, b], "own.example", 2)] == ["https://b.example/1", "https://a.example/1"]
+
+
+def test_a_blocked_engine_alone_does_not_mean_incomplete_coverage(db):
+    """Two engines answered and every claim got results: one blocked engine is routine, not a warning."""
+    body = {
+        "results": [
+            {**hit("http://a.test/1", "A", WIRE), "engines": ["brave"]},
+            {**hit("http://b.test/1", "B", OTHER), "engines": ["yahoo", "google"]},
+        ],
+        "unresponsive_engines": [["google", "Suspended: access denied"], ["qwant", "access denied"]],
+    }
+    llm = FakeLLM([claim()], [[]])
+    seen: list = []
+    vid, status = verify(db, llm, searx_for({"council budget 48 million": body}, seen))
+    v = db.verification(vid)
+    assert status == "done" and v["degraded"] == 0
+    assert json.loads(v["engines_down"]) == ["qwant"]  # google answered through another result

@@ -6,8 +6,8 @@ Every morning Panovist reads the articles FreshRSS received in the last 24 hours
 the same event, and writes one short briefing per FreshRSS category with the model of your choice. Every
 sentence links to the articles it came from. FreshRSS stays your reader; Panovist only reads from it.
 
-Status: early (0.1). Single user. The daily briefing and the on-demand verification of one article work;
-coverage analysis and deep-research hand-off are planned, not built.
+Status: early (0.1). Single user. The daily briefing, the on-demand verification of one article and the
+hand-off of a question to a self-hosted deep-research service work; coverage analysis is planned, not built.
 
 ## What it does
 
@@ -21,6 +21,8 @@ coverage analysis and deep-research hand-off are planned, not built.
    absent from the article it cites is highlighted.
 6. Optionally, on demand: **Verify** an article to see what other, independent sources say about its main
    claims (see [Verification](#verification)).
+7. Optionally, on demand: **Dig deeper** on a story or a claim by handing it to a self-hosted deep-research
+   service (see [Deep research](#deep-research)).
 
 ## What it does not do
 
@@ -85,6 +87,8 @@ accepts a `*_FILE` variant holding the path of a file that contains the value.
 | `PANOVIST_SEARX_MIN_INTERVAL` | `3.0` | Minimum seconds between two searches |
 | `PANOVIST_VERIFY_MAX_CLAIMS` | `5` | Claims checked per article |
 | `PANOVIST_VERIFY_RESULTS` | `4` | Search results examined per claim |
+| `PANOVIST_LDR_URL`, `_USER`, `_PASSWORD` | | Address and account of a self-hosted [local-deep-research](https://github.com/LearningCircuit/local-deep-research) service; all three must be set, otherwise deep research is hidden. The password also accepts `PANOVIST_LDR_PASSWORD_FILE` |
+| `PANOVIST_LDR_PUBLIC_URL` | | Optional address of that service's own UI as your browser reaches it; when set, a finished research links to its page there |
 | `PANOVIST_DATA_DIR` | `./data` | SQLite database and session key |
 
 The clustering threshold depends on the embedding model and on your feeds. Lower it if the same event
@@ -109,6 +113,23 @@ Limits:
 - When an engine did not answer or a claim returned nothing, the page says that the search coverage was incomplete.
 - Passages of the article are sent to SearXNG as search queries (and on to the engines it uses) and
   to the model, together with the text of the pages found. One verification runs at a time.
+
+## Deep research
+
+With `PANOVIST_LDR_URL`, `PANOVIST_LDR_USER` and `PANOVIST_LDR_PASSWORD` set, every claim of a verification and
+every story of a briefing gets a **Dig deeper** button. It hands the text to your deep-research service, which
+runs a longer, multi-step web research (several minutes). Panovist shows the progress on its own page, which
+reloads by itself and can be left and reopened later, then renders the finished report and its sources.
+Researches are stored in the database; one left running when Panovist restarts is picked up again.
+
+Limits:
+
+- It needs an account on the research service, and that service does the searching and the writing with its own
+  model: the question (a story headline or a claim, at most 500 characters) is sent to it, and from there to the
+  search engines and model it uses. Nothing else is sent.
+- The report is machine-written from web sources and can be wrong; check the sources it lists.
+- If the service stops answering, the page says so and keeps trying; after 45 minutes of errors the research is
+  marked failed. Panovist cannot cancel a research once started.
 
 ## Security notes
 

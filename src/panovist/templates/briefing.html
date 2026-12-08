@@ -9,6 +9,7 @@
             <button class="chip" title="{{ t.verify_tip }}">{{ t.verify }}</button>
           </form>
         </span>{% endif %}{% endmacro %}
+{% from "_research.html" import dig with context %}
 {% block nav %}
 {% if busy %}
 <span class="pill busy">{{ t.running }}…</span>
@@ -59,6 +60,7 @@
     </li>
     {% endfor %}
   </ol>
+  {{ dig(s.headline, "/d/" ~ day ~ "/" ~ (b.category | urlencode) ~ "#story-" ~ s.rank) }}
   {% if s.others %}
   <details class="others"><summary>{{ t.more }} ({{ s.others | length }})</summary>
     <ul class="sources">

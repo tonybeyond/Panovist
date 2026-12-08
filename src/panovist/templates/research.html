@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}{{ t.research_kicker }} · Panovist{% endblock %}
+{% block main %}
+<header class="hero">
+  {% if r.back %}<a class="back" href="{{ r.back }}">← {{ t.research_back }}</a>{% endif %}
+  <p class="kicker">{{ t.research_kicker }}</p>
+  <h1 class="small">{{ r.query }}</h1>
+</header>
+{% if r.status == "running" %}
+<p class="notice info">{{ t.research_running }}{% if r.percent is not none %} <span class="pill busy">{{ t.research_progress }} : {{ r.percent }} %</span>{% endif %}</p>
+{% if notice %}<p class="notice warn">{{ notice }}</p>{% endif %}
+{% endif %}
+{% if r.status == "failed" %}<p class="notice bad">{{ t.failed }} : {{ r.error }}</p>{% endif %}
+{% if r.status == "done" %}
+<p class="notice plain">{{ t.research_disclaimer }}</p>
+<div class="report">{{ report_html }}</div>
+{% if sources %}
+<section class="refs">
+  <h2>{{ t.sources }}</h2>
+  <ol class="sources">
+    {% for s in sources %}
+    <li>
+      <span class="n">{{ loop.index }}</span>
+      <span class="what">
+        {% if s.url %}<a href="{{ s.url }}" rel="noopener noreferrer" target="_blank">{{ s.title or s.url }}</a>{% else %}{{ s.title }}{% endif %}
+        {% if s.title and s.url %}<span class="feed">{{ s.url }}</span>{% endif %}
+      </span>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+{% endif %}
+{% if service_url %}<p class="refs"><a class="chip" href="{{ service_url }}" rel="noopener noreferrer" target="_blank">{{ t.research_service }} ↗</a></p>{% endif %}
+{% endif %}
+{% endblock %}

@@ -92,6 +92,21 @@ CREATE TABLE IF NOT EXISTS evidence (
     fulltext INTEGER NOT NULL DEFAULT 0,
     published TEXT
 );
+
+CREATE TABLE IF NOT EXISTS researches (
+    id INTEGER PRIMARY KEY,
+    created INTEGER NOT NULL,
+    query TEXT NOT NULL,
+    back TEXT NOT NULL DEFAULT '',   -- local path of the page to return to
+    remote_id TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,            -- running | done | failed
+    percent INTEGER,
+    error TEXT NOT NULL DEFAULT '',
+    report TEXT NOT NULL DEFAULT '',
+    sources TEXT NOT NULL DEFAULT '[]',   -- JSON [[url, title], ...]
+    finished_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS researches_query ON researches (query, id);
 """
 
 
@@ -269,6 +284,43 @@ class Database:
 
     def evidence(self, claim_id: int) -> list[sqlite3.Row]:
         return self._q("SELECT * FROM evidence WHERE claim_id=? ORDER BY id", (claim_id,))
+
+    # --- researches ---------------------------------------------------
+    # A research left "running" is not failed on open: the remote job goes on and polling resumes.
+
+    def start_research(self, query: str, back: str, remote_id: str, status: str = "running", error: str = "") -> int:
+        now = int(time.time())
+        return self._x(
+            """INSERT INTO researches (created, query, back, remote_id, status, error, finished_at)
+               VALUES (?,?,?,?,?,?,?)""",
+            (now, query, back, remote_id, status, error[:2000], None if status == "running" else now),
+        )
+
+    def research(self, rid: int) -> sqlite3.Row | None:
+        rows = self._q("SELECT * FROM researches WHERE id=?", (rid,))
+        return rows[0] if rows else None
+
+    def update_research(self, rid: int, **fields) -> None:
+        if fields:
+            cols = ", ".join(f"{k}=?" for k in fields)
+            self._x(f"UPDATE researches SET {cols} WHERE id=?", (*fields.values(), rid))
+
+    def finish_research(self, rid: int, status: str, error: str = "", report: str = "", sources: list | None = None) -> None:
+        self.update_research(
+            rid, status=status, error=error[:2000], report=report,
+            sources=json.dumps(sources or [], ensure_ascii=False), finished_at=int(time.time()),
+        )
+
+    def latest_researches(self, queries: list[str]) -> dict[str, int]:
+        """Id of the most recent research of each exact query."""
+        out: dict[str, int] = {}
+        uniq = sorted(set(queries))
+        for i in range(0, len(uniq), 500):
+            chunk = uniq[i : i + 500]
+            marks = ",".join("?" * len(chunk))
+            rows = self._q(f"SELECT query, MAX(id) AS id FROM researches WHERE query IN ({marks}) GROUP BY query", tuple(chunk))
+            out.update({r["query"]: r["id"] for r in rows})
+        return out
 
 
 def blob_to_vector(blob: bytes) -> np.ndarray:

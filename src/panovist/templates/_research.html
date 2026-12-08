@@ -1,0 +1,10 @@
+{% macro dig(query, back) %}{% set q = query | squash %}{% if research_on and q and q | length <= 500 %}
+<span class="actions dig">
+  {% if researched.get(q) %}<a class="chip ok" href="/r/{{ researched[q] }}">{{ t.research_view }}</a>{% endif %}
+  <form method="post" action="/research">
+    <input type="hidden" name="token" value="{{ csrf }}">
+    <input type="hidden" name="query" value="{{ q }}">
+    <input type="hidden" name="back" value="{{ back }}">
+    <button class="chip" title="{{ t.research_tip }}">{{ t.research }}</button>
+  </form>
+</span>{% endif %}{% endmacro %}

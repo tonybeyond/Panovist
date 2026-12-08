@@ -56,6 +56,13 @@ class Settings(BaseSettings):
     verify_max_claims: int = 5
     verify_results: int = 4
 
+    # Deep research hand-off (a self-hosted local-deep-research service; empty hides the feature)
+    ldr_url: str = ""
+    ldr_user: str = ""
+    ldr_password: str = ""
+    ldr_password_file: Path | None = None
+    ldr_public_url: str = ""  # the service's own UI as reachable from the reader's browser
+
     # Web UI
     auth: Literal["password", "none"] = "password"
     password: str = ""
@@ -79,12 +86,20 @@ class Settings(BaseSettings):
         return self._secret(self.llm_api_key, self.llm_api_key_file)
 
     @property
+    def research_password(self) -> str:
+        return self._secret(self.ldr_password, self.ldr_password_file)
+
+    @property
     def ui_password(self) -> str:
         return self._secret(self.password, self.password_file)
 
     @property
     def verify_enabled(self) -> bool:
         return bool(self.searxng_url.strip())
+
+    @property
+    def research_enabled(self) -> bool:
+        return bool(self.ldr_url.strip() and self.ldr_user and self.research_password)
 
     @property
     def excluded(self) -> set[str]:
