@@ -103,7 +103,9 @@ The **Settings** page lists the chat models your server offers (Ollama `/api/tag
 OpenAI-compatible endpoint; embedding models are left out) and lets you pick the one that writes the briefings.
 The choice is stored in the database and applies to the next briefings, whether scheduled, refreshed or started
 with `panovist run`; briefings already written are not rewritten. `PANOVIST_LLM_MODEL` stays the default until you
-choose one, and choosing "default" goes back to it. Verification keeps using `PANOVIST_LLM_MODEL`.
+choose one, and choosing "default" goes back to it. Verification keeps using `PANOVIST_LLM_MODEL`. If the model you
+chose is later removed from the server, briefings are written with `PANOVIST_LLM_MODEL` and the Settings page says so;
+your choice is kept and used again if the model comes back.
 
 On a finished briefing, **Compare with another model** writes a second version of it with a model you pick, from
 the same stored articles and groups, and shows the two side by side with their figures (stories, flagged

@@ -7,7 +7,8 @@
   <p class="lede">{{ t.settings_intro }}</p>
 </header>
 <p class="current"><span class="label">{{ t.settings_current }}</span> <strong>{{ current }}</strong>
-  <span class="muted">({% if chosen %}{{ t.settings_from_chosen }}{% else %}{{ t.settings_from_default }}{% endif %})</span></p>
+  <span class="muted">({% if chosen and not gone %}{{ t.settings_from_chosen }}{% else %}{{ t.settings_from_default }}{% endif %})</span></p>
+{% if gone %}<p class="notice warn">{{ t.settings_gone | replace("{model}", chosen) }}</p>{% endif %}
 {% if models is none %}
 <p class="notice warn">{{ t.settings_unavailable }} {{ error }}</p>
 {% else %}

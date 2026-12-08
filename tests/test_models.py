@@ -641,3 +641,59 @@ def test_french_ui_wording(tmp_path):
         body = c.get("/settings").text
         assert "Réglages" in body and "ne sont pas réécrits" in body
         assert "Comparer avec un autre modèle" in c.get("/d/2026-01-01/News").text
+
+
+# --- the chosen model has been removed from the server ---------------------------
+
+def test_build_falls_back_to_the_default_when_the_chosen_model_is_gone(tmp_path, monkeypatch, caplog):
+    settings = make_settings(tmp_path)
+    db = Database(settings.db_path)
+    db.set_setting("llm_model", "stored")
+    asked = []
+
+    def offered(names):
+        def models(self):
+            asked.append(self.model)
+            if names is None:
+                raise LLMError("model list failed: refused")
+            return list(names)
+        return models
+
+    monkeypatch.setattr(LLM, "models", offered(["m", "other"]))
+    with caplog.at_level("WARNING", logger="panovist"):
+        assert build(settings, db).llm.model == "m"  # gone: the default writes
+    assert "stored" in caplog.text and db.get_setting("llm_model") == "stored"  # said, and the choice is kept
+    monkeypatch.setattr(LLM, "models", offered(["m", "stored"]))
+    assert build(settings, db).llm.model == "stored"  # back: used again
+    monkeypatch.setattr(LLM, "models", offered(None))
+    assert build(settings, db).llm.model == "stored"  # list unreadable: no proof it is gone
+    monkeypatch.setattr(LLM, "models", offered([]))
+    asked.clear()
+    assert build(settings, db, "once").llm.model == "once"  # an explicit model is never second-guessed
+    db.set_setting("llm_model", "")
+    assert build(settings, db).llm.model == "m"
+    db.set_setting("llm_model", "m")
+    assert build(settings, db).llm.model == "m"
+    assert asked == []  # and the list is only read when a choice differs from the default
+    db.close()
+
+
+def test_settings_page_says_when_the_chosen_model_is_gone(env):
+    c, provider, *_ = env
+    assert "no longer offered" not in c.get("/settings").text
+    body = c.get("/settings").text
+    token = re.search(r'name="token" value="([^"]+)"', body).group(1)
+    assert c.post("/settings", data={"model": "beta", "token": token}).status_code in (302, 303)
+    assert "no longer offered" not in c.get("/settings").text
+    provider.models.remove("beta")
+    from panovist import web
+
+    saved = web.MODELS_TTL
+    web.MODELS_TTL = 0
+    try:
+        body = c.get("/settings").text
+    finally:
+        web.MODELS_TTL = saved
+    assert "The chosen model, beta, is no longer offered" in body
+    assert "<strong>m</strong>" in body and "server&#39;s default model" in body
+    assert "checked" not in body  # neither the default nor a listed model is marked as the choice

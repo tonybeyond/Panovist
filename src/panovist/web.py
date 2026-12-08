@@ -149,6 +149,7 @@ TEXT = {
         "settings_current": "Modèle actuel",
         "settings_from_chosen": "choisi ici",
         "settings_from_default": "modèle par défaut du serveur",
+        "settings_gone": "Le modèle choisi, {model}, n'est plus proposé par le serveur. Les briefings sont écrits avec le modèle par défaut tant qu'il n'est pas revenu ou qu'un autre n'est pas choisi.",
         "settings_default": "Modèle par défaut ({model})",
         "settings_save": "Enregistrer",
         "settings_unavailable": "La liste des modèles n'a pas pu être lue, le choix est impossible pour le moment. Réessayez dans une minute.\u00a0:",
@@ -271,6 +272,7 @@ TEXT = {
         "settings_current": "Current model",
         "settings_from_chosen": "chosen here",
         "settings_from_default": "the server's default model",
+        "settings_gone": "The chosen model, {model}, is no longer offered by the server. Briefings are written with the default model until it comes back or another one is chosen.",
         "settings_default": "Default model ({model})",
         "settings_save": "Save",
         "settings_unavailable": "The list of models could not be read, so no choice is possible right now. Try again in a minute:",
@@ -749,14 +751,16 @@ def create_app(
         guard(request)
         models, error = list_models()
         chosen = chosen_model()
+        gone = bool(chosen) and chosen != settings.llm_model and models is not None and chosen not in models
         return page(
             request,
             "settings.html",
             models=models,
             error=error,
             chosen=chosen,
-            current=chosen or settings.llm_model,
+            current=settings.llm_model if gone else chosen or settings.llm_model,
             default=settings.llm_model,
+            gone=gone,
         )
 
     @app.post("/settings")

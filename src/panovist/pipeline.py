@@ -17,7 +17,7 @@ from .db import Database, blob_to_vector
 from .fetch import Fetcher
 from .youtube import Transcripts, transcript_for, video_id
 from .freshrss import FreshRSS
-from .llm import LLM
+from .llm import LLM, LLMError
 
 log = logging.getLogger("panovist")
 
@@ -314,6 +314,16 @@ def build(settings: Settings, db: Database, model: str | None = None) -> Briefer
         api_key=settings.llm_key,
         timeout=settings.llm_timeout,
     )
+    if model is None and llm.model != settings.llm_model:
+        # The model picked in the UI may have been removed from the server since: write with the default
+        # rather than fail every briefing. The choice is kept, and used again if the model comes back.
+        try:
+            offered = llm.models()
+        except LLMError:
+            offered = None  # the list cannot be read: nothing shows the model is gone
+        if offered is not None and llm.model not in offered:
+            log.warning("model %s is no longer offered by the server, writing with %s", llm.model, settings.llm_model)
+            llm.model = settings.llm_model
     fetcher = Fetcher(settings.user_agent) if settings.fetch_fulltext else None
     transcripts = Transcripts([settings.language, "en"], proxy=settings.transcript_proxy) if settings.youtube_transcripts else None
     return Briefer(settings, db, fresh, llm, fetcher, transcripts)
