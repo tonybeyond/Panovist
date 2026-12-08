@@ -54,3 +54,21 @@ def test_single_feed_category_still_gets_max_stories(tmp_path):
     clusters = [cluster(i, {"X"}) for i in range(1, 10)]
     titles, _ = shortlist(tmp_path, clusters, [f"C{i}" for i in range(1, 9)])
     assert titles == ["story 1", "story 2", "story 3", "story 4"]
+
+
+def test_multi_feed_category_gets_shorter_rather_than_padded(tmp_path):
+    """Two feeds, the model only likes X: the briefing stops at the cap instead of refilling with X."""
+    clusters = [cluster(i, {"X"}) for i in range(1, 8)] + [cluster(8, {"Y"})]
+    titles, _ = shortlist(tmp_path, clusters, [f"C{i}" for i in range(1, 7)], max_per_feed=2)
+    assert titles == ["story 1", "story 2"]
+    titles, _ = shortlist(tmp_path, clusters, ["C1", "C2", "C3", "C8", "C4"], max_per_feed=2)
+    assert titles == ["story 1", "story 2", "story 8"]
+
+
+def test_cap_by_feed_refill_switch():
+    from panovist.capfeed import cap_by_feed
+
+    a, b = frozenset("a"), frozenset("b")
+    assert cap_by_feed([a, a, a, b, a], 4, 1) == [0, 3, 1, 2]
+    assert cap_by_feed([a, a, a, b, a], 4, 1, refill=False) == [0, 3]
+    assert cap_by_feed([a, a, a], 2, 0, refill=False) == [0, 1]

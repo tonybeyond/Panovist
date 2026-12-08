@@ -236,7 +236,9 @@ class Briefer:
             picked.append(merged)
         ordered = picked or candidates
         feed_sets = [frozenset(c.feeds) for c in ordered]
-        return [ordered[i] for i in cap_by_feed(feed_sets, limit, self.s.max_per_feed)]
+        # With several feeds in the category, a shorter briefing beats one padded by the dominant feed.
+        several = len(set().union(*(c.feeds for c in clusters))) > 1
+        return [ordered[i] for i in cap_by_feed(feed_sets, limit, self.s.max_per_feed, refill=not several)]
 
     def _source_text(self, row) -> str:
         text = row["fulltext"] or row["content"]

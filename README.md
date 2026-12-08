@@ -78,7 +78,7 @@ accepts a `*_FILE` variant holding the path of a file that contains the value.
 | `PANOVIST_SCHEDULE_HOUR`, `PANOVIST_TIMEZONE` | `6`, `Europe/Zurich` | When the daily run starts |
 | `PANOVIST_EXCLUDE_CATEGORIES` | | Comma-separated categories to skip |
 | `PANOVIST_MAX_STORIES` | `8` | Stories per briefing |
-| `PANOVIST_MAX_PER_FEED` | `3` | Most single-feed stories one feed may contribute to a briefing; `0` = no cap |
+| `PANOVIST_MAX_PER_FEED` | `3` | In a category with several feeds, most stories a single feed may contribute (the briefing gets shorter rather than padded); `0` = no cap |
 | `PANOVIST_CLUSTER_THRESHOLD` | `0.82` | Cosine similarity above which two articles are the same story |
 | `PANOVIST_FETCH_FULLTEXT` | `true` | Fetch the page of shortlisted excerpt-only articles |
 | `PANOVIST_SEARXNG_URL` | | Base URL of a [SearXNG](https://docs.searxng.org) instance with the JSON format enabled; empty hides verification |

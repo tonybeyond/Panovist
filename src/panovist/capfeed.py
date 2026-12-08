@@ -1,9 +1,10 @@
-def cap_by_feed(feed_sets: list[frozenset[str]], limit: int, per_feed: int) -> list[int]:
+def cap_by_feed(feed_sets: list[frozenset[str]], limit: int, per_feed: int, refill: bool = True) -> list[int]:
     """Return story indices selected by order while limiting single-feed dominance.
 
     Non-single-feed stories (0 or 2+ feeds) are always eligible and never count
     against a feed cap. Single-feed stories are capped per feed during the main
-    walk; any skipped stories are appended afterward if needed to reach ``limit``.
+    walk; with ``refill``, skipped stories are appended afterward if needed to reach
+    ``limit``. Without it the result may be shorter than ``limit``.
     """
     if limit <= 0:
         return []
@@ -31,9 +32,9 @@ def cap_by_feed(feed_sets: list[frozenset[str]], limit: int, per_feed: int) -> l
 
         kept.append(index)
 
-    # The cap must not make the briefing shorter than needed; restore skipped
-    # stories in their original order until the limit is reached.
-    if len(kept) < limit:
+    # With refill the cap never makes the result shorter than needed: skipped
+    # stories come back in their original order until the limit is reached.
+    if refill and len(kept) < limit:
         kept.extend(skipped[: limit - len(kept)])
 
     return kept

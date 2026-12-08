@@ -41,7 +41,7 @@ class Settings(BaseSettings):
     timezone: str = "Europe/Zurich"
     window_hours: int = 24
     max_stories: int = 8
-    max_per_feed: int = 3  # at most this many single-feed stories per feed in a briefing; 0 = no cap
+    max_per_feed: int = 3  # single-feed stories one feed may give a multi-feed category; 0 = no cap
     cluster_threshold: float = 0.82
     sources_per_story: int = 4
 
