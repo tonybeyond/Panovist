@@ -9,7 +9,7 @@
   <div class="panel">
     <strong>{{ t.run_title }}</strong>
     <p>{{ t.run_help }}</p>
-    <p class="muted">{{ t.run_auto | replace("{hour}", hour) }}</p>
+    <p class="muted">{{ t.run_auto | replace("{hours}", hours) }}</p>
     <form method="post" action="/run">
       <input type="hidden" name="token" value="{{ csrf }}">
       <input type="hidden" name="day" value="{{ today }}">
@@ -35,7 +35,7 @@
   </nav>
 </header>
 {% if busy %}<p class="notice info">{{ t.running_help }}</p>{% endif %}
-{% if not cards and not quiet %}<p class="notice">{{ t.no_briefing }} {{ t.run_auto | replace("{hour}", hour) }}</p>{% endif %}
+{% if not cards and not quiet %}<p class="notice">{{ t.no_briefing }} {{ t.run_auto | replace("{hours}", hours) }}</p>{% endif %}
 <div class="cards">
   {% for c in cards %}
   {% set link = "/d/" ~ day ~ "/" ~ (c.b.category | urlencode) %}

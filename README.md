@@ -77,7 +77,7 @@ accepts a `*_FILE` variant holding the path of a file that contains the value.
 | `PANOVIST_PASSWORD` | | Login password for the web UI |
 | `PANOVIST_AUTH` | `password` | `none` disables the login; only behind your own access control |
 | `PANOVIST_LANGUAGE` | `fr` | Language of the briefings and of the UI (`fr`, `en`) |
-| `PANOVIST_SCHEDULE_HOUR`, `PANOVIST_TIMEZONE` | `6`, `Europe/Zurich` | When the daily run starts |
+| `PANOVIST_SCHEDULE_HOUR`, `PANOVIST_TIMEZONE` | `6`, `Europe/Zurich` | When the daily run starts. Several hours rewrite the day's briefings several times: `6,18` |
 | `PANOVIST_EXCLUDE_CATEGORIES` | | Comma-separated categories to skip |
 | `PANOVIST_MAX_STORIES` | `8` | Stories per briefing |
 | `PANOVIST_MAX_PER_FEED` | `3` | In a category with several feeds, most stories a single feed may contribute (the briefing gets shorter rather than padded); `0` = no cap |

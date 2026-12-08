@@ -39,6 +39,22 @@ log = logging.getLogger("panovist")
 HERE = Path(__file__).parent
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 RETRY_AFTER = 30 * 60
+
+
+def run_due(now: datetime, hours: list[int], last_started: int | None) -> bool:
+    """Whether the scheduler must write the day's briefings now.
+
+    ``hours`` are the daily slots, ``last_started`` when the day's briefings were last started (a manual refresh
+    counts), None if there are none. A slot is served once: the run is due when the latest slot already reached
+    today began after the last start.
+    """
+    reached = [h for h in hours if h <= now.hour]
+    if not reached:
+        return False
+    if last_started is None:
+        return True
+    slot = now.replace(hour=max(reached), minute=0, second=0, microsecond=0)
+    return last_started < slot.timestamp()
 SESSION_DAYS = 7
 POLL_EVERY = 4  # seconds between two polls of the research service for one research
 RESEARCH_TIMEOUT = 45 * 60
@@ -62,7 +78,7 @@ TEXT = {
         "run": "Actualiser",
         "run_title": "Actualiser les briefings du jour ?",
         "run_help": "Panovist relit les articles reçus par FreshRSS depuis 24 h et réécrit le briefing de chaque catégorie. Comptez environ 3 minutes ; les briefings actuels du jour sont remplacés.",
-        "run_auto": "Sans rien faire, un briefing est créé chaque matin à {hour} h.",
+        "run_auto": "Sans rien faire, les briefings sont refaits chaque jour à {hours}.",
         "run_confirm": "Lancer l'actualisation",
         "rerun": "Actualiser",
         "rerun_title": "Actualiser cette catégorie ?",
@@ -213,7 +229,7 @@ TEXT = {
         "run": "Refresh",
         "run_title": "Refresh today's briefings?",
         "run_help": "Panovist re-reads the articles FreshRSS received in the last 24 hours and rewrites the briefing of every category. It takes about 3 minutes and replaces today's briefings.",
-        "run_auto": "If you do nothing, a briefing is created every morning at {hour}:00.",
+        "run_auto": "If you do nothing, the briefings are rewritten every day at {hours}.",
         "run_confirm": "Start the refresh",
         "rerun": "Refresh",
         "rerun_title": "Refresh this category?",
@@ -517,6 +533,10 @@ def create_app(
         mine = request.session.get("epoch", "")
         return bool(request.session.get("user")) and bool(mine) and hmac.compare_digest(mine, state["epoch"])
 
+    _and = " et " if settings.language == "fr" else " and "
+    _slots = [f"{h} h" if settings.language == "fr" else f"{h}:00" for h in settings.schedule_hours]
+    hours_text = _slots[0] if len(_slots) == 1 else ", ".join(_slots[:-1]) + _and + _slots[-1]
+
     def today() -> str:
         return datetime.now(tz).date().isoformat()
 
@@ -568,7 +588,8 @@ def create_app(
         while True:
             try:
                 now = datetime.now(tz)
-                due = now.hour >= settings.schedule_hour and not db.briefings_for(now.date().isoformat())
+                started = [b["started_at"] for b in db.briefings_for(now.date().isoformat())]
+                due = run_due(now, settings.schedule_hours, max(started) if started else None)
                 if due and not run_lock.locked() and time.time() - state["last_attempt"] > RETRY_AFTER:
                     await asyncio.to_thread(run_day, now.date().isoformat())
             except Exception:
@@ -621,7 +642,7 @@ def create_app(
             "verify_on": settings.verify_enabled,
             "coverage_on": settings.verify_enabled,
             "research_on": settings.research_enabled,
-            "hour": settings.schedule_hour,
+            "hours": hours_text,
             "show_settings": name != "login.html",
         }
         return templates.TemplateResponse(request, name, base | context)

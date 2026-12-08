@@ -166,3 +166,44 @@ def test_failed_verification_page_shows_the_error(tmp_path):
     with TestClient(create_app(settings), follow_redirects=False) as c:
         login(c)
         assert "Every search failed" in c.get(f"/v/{vid}").text
+
+
+# --- the scheduler's slots --------------------------------------------------------
+
+def test_run_due_serves_each_slot_once():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from panovist.web import run_due
+
+    tz = ZoneInfo("Europe/Zurich")
+    at = lambda h, m=0: datetime(2026, 12, 9, h, m, tzinfo=tz)  # noqa: E731
+    ts = lambda h, m=0: int(at(h, m).timestamp())  # noqa: E731
+    assert not run_due(at(5, 59), [6, 18], None)  # before the first slot
+    assert run_due(at(6, 0), [6, 18], None) and run_due(at(23, 0), [6, 18], None)
+    assert not run_due(at(6, 5), [6, 18], ts(6, 1))  # the morning run has been made
+    assert not run_due(at(17, 59), [6, 18], ts(6, 1))
+    assert run_due(at(18, 0), [6, 18], ts(6, 1))  # the evening slot
+    assert run_due(at(18, 0), [6, 18], ts(17, 30))  # a refresh by hand before the slot does not replace it
+    assert not run_due(at(18, 30), [6, 18], ts(18, 1)) and not run_due(at(23, 59), [6, 18], ts(19, 0))
+    assert not run_due(at(12, 0), [6], ts(6, 1)) and run_due(at(12, 0), [6], None)  # one slot: as before
+    assert not run_due(at(3, 0), [6], ts(1, 0))
+
+
+def test_schedule_hours_setting():
+    S = lambda v: Settings(_env_file=None, schedule_hour=v).schedule_hours  # noqa: E731
+    assert Settings(_env_file=None).schedule_hours == [6]
+    assert S(7) == [7] and S("18, 6,6") == [6, 18] and S("0;23") == [0, 23]
+    for bad in ("", "24", "-1", "six", "6,25"):
+        with pytest.raises(ValueError):
+            Settings(_env_file=None, schedule_hour=bad)
+
+
+def test_the_day_page_names_every_slot(tmp_path):
+    settings = make_settings(tmp_path, schedule_hour="6,18")
+    seed(settings)
+    with TestClient(create_app(settings), follow_redirects=False) as c:
+        login(c)
+        body = c.get("/", follow_redirects=True).text
+    assert "6:00 and 18:00" in body or "6 h et 18 h" in body
+    assert "{hours}" not in body and "{hour}" not in body

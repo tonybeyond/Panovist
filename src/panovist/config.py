@@ -10,7 +10,7 @@ import secrets
 from pathlib import Path
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     # Briefing
     language: str = "fr"
     exclude_categories: str = ""
-    schedule_hour: int = 6
+    schedule_hour: str = "6"  # hour of the daily run, or several: "6,18"
     timezone: str = "Europe/Zurich"
     window_hours: int = 24
     max_stories: int = 8
@@ -84,10 +84,27 @@ class Settings(BaseSettings):
             return file.read_text(encoding="utf-8").strip()
         return ""
 
+    @field_validator("schedule_hour", mode="before")
+    @classmethod
+    def _hours_as_text(cls, value):
+        return str(value)
+
+    @property
+    def schedule_hours(self) -> list[int]:
+        """The hours of the day at which the briefings are written, sorted."""
+        try:
+            hours = sorted({int(x) for x in self.schedule_hour.replace(";", ",").split(",") if x.strip()})
+        except ValueError:
+            hours = [-1]
+        if not hours or hours[0] < 0 or hours[-1] > 23:
+            raise ValueError("PANOVIST_SCHEDULE_HOUR must be an hour from 0 to 23, or several separated by commas (6,18)")
+        return hours
+
     @model_validator(mode="after")
     def _check_youtube_proxy(self) -> Settings:
         from .youtube import proxy_url
 
+        self.schedule_hours  # a mistyped hour stops the start
         proxy_url(self.transcript_proxy)  # a mistyped address stops the start instead of failing video by video
         return self
 
