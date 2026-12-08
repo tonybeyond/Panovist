@@ -10,11 +10,12 @@ import secrets
 from pathlib import Path
 from typing import Literal
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="PANOVIST_", env_file=".env", extra="ignore")
+    model_config = SettingsConfigDict(env_prefix="PANOVIST_", env_file=".env", extra="ignore", hide_input_in_errors=True)
 
     data_dir: Path = Path("./data")
 
@@ -50,6 +51,8 @@ class Settings(BaseSettings):
     fulltext_min_chars: int = 600
     youtube_transcripts: bool = True  # summarise a YouTube video from its subtitles instead of its description
     transcript_chars: int = 12000  # how much of a transcript the model reads (from the start of the video)
+    youtube_proxy: str = ""  # http(s) proxy for the subtitle requests only, when YouTube refuses this address
+    youtube_proxy_file: Path | None = None
     user_agent: str = "Panovist/0.1 (personal news briefing; self-hosted)"
 
     # Verification of an article against other sources (needs a SearXNG instance with the JSON format enabled)
@@ -78,6 +81,17 @@ class Settings(BaseSettings):
         if file and file.exists():
             return file.read_text(encoding="utf-8").strip()
         return ""
+
+    @model_validator(mode="after")
+    def _check_youtube_proxy(self) -> Settings:
+        from .youtube import proxy_url
+
+        proxy_url(self.transcript_proxy)  # a mistyped address stops the start instead of failing video by video
+        return self
+
+    @property
+    def transcript_proxy(self) -> str:
+        return self._secret(self.youtube_proxy, self.youtube_proxy_file)
 
     @property
     def freshrss_password(self) -> str:

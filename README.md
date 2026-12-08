@@ -85,6 +85,7 @@ accepts a `*_FILE` variant holding the path of a file that contains the value.
 | `PANOVIST_FETCH_FULLTEXT` | `true` | Fetch the page of shortlisted excerpt-only articles |
 | `PANOVIST_YOUTUBE_TRANSCRIPTS` | `true` | Summarise and verify a YouTube video from its subtitles (fetched from YouTube) instead of its description. Videos without subtitles keep their description; auto-generated subtitles can misspell names and figures |
 | `PANOVIST_TRANSCRIPT_CHARS` | `12000` | How much of a transcript the model reads, from the start of the video |
+| `PANOVIST_YOUTUBE_PROXY` (or `_FILE`) | empty | HTTP(S) proxy for the subtitle requests only (`http://host:port`, optionally `user:password@`). YouTube refuses most VPN and datacentre addresses; a proxy that leaves from a home connection gets through. Nothing else goes through it |
 | `PANOVIST_SEARXNG_URL` | | Base URL of a [SearXNG](https://docs.searxng.org) instance with the JSON format enabled; empty hides verification |
 | `PANOVIST_SEARX_MIN_INTERVAL` | `3.0` | Minimum seconds between two searches |
 | `PANOVIST_VERIFY_MAX_CLAIMS` | `5` | Claims checked per article |

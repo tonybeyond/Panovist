@@ -328,5 +328,5 @@ def build_verifier(settings: Settings, db: Database, searx: Searx) -> Verifier:
         timeout=settings.llm_timeout,
     )
     fetcher = Fetcher(settings.user_agent) if settings.fetch_fulltext else None
-    transcripts = Transcripts([settings.language, "en"]) if settings.youtube_transcripts else None
+    transcripts = Transcripts([settings.language, "en"], proxy=settings.transcript_proxy) if settings.youtube_transcripts else None
     return Verifier(settings, db, llm, searx, fetcher, transcripts)

@@ -19,6 +19,21 @@ ID = re.compile(r"[A-Za-z0-9_-]{11}")
 NOISE = re.compile(r"\[[^\]\n]{1,30}\]")  # [music], [applause], [Musique]…
 
 
+def proxy_url(value: str) -> str:
+    """The proxy address, checked; "" when none is set. The address may hold a password: it is never echoed."""
+    value = (value or "").strip()
+    if not value:
+        return ""
+    try:
+        parts = urlsplit(value)
+        ok = parts.scheme in ("http", "https") and bool(parts.hostname) and parts.port != 0
+    except ValueError:  # a port that is not a number
+        ok = False
+    if not ok:
+        raise ValueError("the YouTube proxy must look like http://host:port or http://user:password@host:port")
+    return value
+
+
 def video_id(url: str) -> str | None:
     """The video id of a YouTube watch, short, live, embed or youtu.be address; None for anything else."""
     try:
@@ -85,15 +100,21 @@ class Transcripts:
     """Fetches transcripts. ``lister(video_id)`` returns subtitle tracks (``language_code``, ``is_generated``,
     ``fetch()`` yielding snippets with ``.text``); the default asks YouTube."""
 
-    def __init__(self, languages: list[str], lister=None):
+    def __init__(self, languages: list[str], lister=None, proxy: str = ""):
         self.languages = [x.split("-")[0].lower() for x in languages if x]
         self._lister = lister
+        self.proxy = proxy_url(proxy)
 
     def _tracks(self, vid: str) -> list:
         if self._lister is None:
             from youtube_transcript_api import YouTubeTranscriptApi
 
-            api = YouTubeTranscriptApi()
+            config = None
+            if self.proxy:
+                from youtube_transcript_api.proxies import GenericProxyConfig
+
+                config = GenericProxyConfig(http_url=self.proxy, https_url=self.proxy)
+            api = YouTubeTranscriptApi(proxy_config=config)
             self._lister = lambda v: list(api.list(v))
         return list(self._lister(vid))
 
