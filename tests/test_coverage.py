@@ -236,10 +236,22 @@ def test_settings_page_has_one_outlets_form_and_a_plain_title(cclient):
     body = cclient.get("/settings").text
     title = re.search(r"<title>(.*?)</title>", body, re.S).group(1)
     assert "<" not in title and "\n" not in title.strip()
-    assert body.count('action="/settings/outlets"') == 1 and body.count("<textarea") == 1
+    assert body.count('action="/settings/outlets"') == 1 and body.count("<textarea") == 2
     assert body.index("</head>") < body.index("<textarea")
 
 
 def test_a_similar_domain_is_not_the_outlet():
     out = summarize([Hit("https://lemondeinformatique.fr/1", "T", "lemondeinformatique.fr")], {"lemonde.fr": "centre gauche"})
     assert out["outlets"][0]["label"] == "" and out["missing"] == [{"site": "lemonde.fr", "label": "centre gauche"}]
+
+
+def test_focus_form(cclient):
+    login(cclient)
+    assert cclient.post("/settings/focus", data={"focus": "a = b"}).status_code == 403
+    token = token_of(cclient)
+    assert cclient.post("/settings/focus", data={"token": token, "focus": "x" * 5001}).status_code == 400
+    r = cclient.post("/settings/focus", data={"token": token, "focus": "News = Suisse <b>d'abord</b>"})
+    assert r.status_code == 303 and r.headers["location"] == "/settings"
+    body = cclient.get("/settings").text
+    assert "News = Suisse &lt;b&gt;d" in body and "<b>d" not in body
+    assert body.count('action="/settings/focus"') == 1

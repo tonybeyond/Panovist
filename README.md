@@ -113,6 +113,13 @@ sentences, model calls, tokens, duration). The current briefing is not touched, 
 day and category (a new one replaces it), and from the comparison page you can adopt the new model for the next
 briefings. Each model chooses its own stories, so the two lists can differ.
 
+## Priorities by category
+
+In **Settings** you can give a category an editorial priority, one `Category = what comes first` per line, for
+example `World = Switzerland first, then the other countries`. The instruction is given to the model that chooses
+and orders the stories of the next briefings. It only has an effect when the category has more stories than the
+briefing keeps (`PANOVIST_MAX_STORIES`); with a priority, twice as many candidate stories are considered.
+
 ## Verification
 
 With `PANOVIST_SEARXNG_URL` set, every source link of a briefing gets a **Verify** button. Panovist then

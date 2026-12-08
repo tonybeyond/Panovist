@@ -25,6 +25,17 @@
 </form>
 {% endif %}
 <section class="outlets">
+  <h2>{{ t.focus_title }}</h2>
+  <p class="lede">{{ t.focus_intro }}</p>
+  <p class="hint"><code>{{ t.focus_example }}</code></p>
+  <form class="choices" method="post" action="/settings/focus">
+    <input type="hidden" name="token" value="{{ csrf }}">
+    <label class="visually-hidden" for="focus">{{ t.focus_label }}</label>
+    <textarea id="focus" name="focus" rows="5" maxlength="5000" spellcheck="false">{{ focus }}</textarea>
+    <button>{{ t.focus_save }}</button>
+  </form>
+</section>
+<section class="outlets">
   <h2>{{ t.outlets_title }}</h2>
   <p class="lede">{{ t.outlets_intro }}</p>
   <p class="hint"><code>{{ t.outlets_example }}</code></p>

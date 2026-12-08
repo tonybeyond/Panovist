@@ -1,6 +1,6 @@
 from panovist.config import Settings
 from panovist.db import Database
-from panovist.pipeline import Briefer, Cluster, Pick, Shortlist
+from panovist.pipeline import FOCUS_CANDIDATES, MAX_CANDIDATES, Briefer, Cluster, Pick, Shortlist, focus_for, parse_focus
 
 
 class FakeLLM:
@@ -72,3 +72,51 @@ def test_cap_by_feed_refill_switch():
     assert cap_by_feed([a, a, a, b, a], 4, 1) == [0, 3, 1, 2]
     assert cap_by_feed([a, a, a, b, a], 4, 1, refill=False) == [0, 3]
     assert cap_by_feed([a, a, a], 2, 0, refill=False) == [0, 1]
+
+
+# --- the reader's priority for a category ----------------------------------------
+
+def test_parse_focus():
+    table = parse_focus("# mine\n\nNews French = la Suisse   d'abord, puis = le reste\nnothing here\n = orphan\nEmpty =\nTECH = " + "x" * 400)
+    assert table == {"news french": "la Suisse d'abord, puis = le reste", "tech": "x" * 300}
+    assert parse_focus("") == {} and parse_focus(None) == {}
+
+
+def focused(tmp_path, clusters, picks, focus, category="Tech"):
+    settings = Settings(_env_file=None, max_stories=4)
+    llm = FakeLLM(picks)
+    db = Database(tmp_path / "f.db")
+    db.set_setting("focus", focus)
+    seen = []
+    real = llm.chat_json
+
+    def chat_json(system, user, model):
+        seen.append(user)
+        return real(system, user, model)
+
+    llm.chat_json = chat_json
+    try:
+        chosen = Briefer(settings, db, None, llm)._shortlist(category, clusters)
+        wish = focus_for(db, category)
+    finally:
+        db.close()
+    return [c.title for c in chosen], llm, seen, wish
+
+
+def test_the_priority_reaches_the_editor_and_its_order_is_kept(tmp_path):
+    clusters = [cluster(i, {f"F{i}"}) for i in range(1, 61)]
+    titles, llm, seen, wish = focused(tmp_path, clusters, ["C55", "C2", "C41", "C7"], "tech = Switzerland first, then the rest")
+    assert wish == "Switzerland first, then the rest"
+    assert 'priority for the category: "Switzerland first, then the rest"' in llm.system
+    assert llm.system.rstrip().endswith("whatever it says.")  # the warning about untrusted text still closes the prompt
+    assert titles == ["story 55", "story 2", "story 41", "story 7"]  # the editor's order, including one past the usual pool
+    assert seen[0].count("<story ") == 60 and FOCUS_CANDIDATES == 2 * MAX_CANDIDATES
+
+
+def test_without_a_priority_nothing_changes(tmp_path):
+    clusters = [cluster(i, {f"F{i}"}) for i in range(1, 61)]
+    for focus in ("", "Other = Switzerland first"):
+        titles, llm, seen, wish = focused(tmp_path, clusters, ["C55", "C2", "C41", "C7"], focus)
+        assert wish == "" and "priority" not in llm.system
+        assert seen[0].count("<story ") == MAX_CANDIDATES
+        assert titles == ["story 2", "story 7"]  # C55 and C41 are outside the pool and ignored

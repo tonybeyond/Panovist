@@ -31,6 +31,28 @@ UNTRUSTED = (
 )
 
 
+FOCUS_CHARS = 300  # an editorial priority is one short sentence
+FOCUS_CANDIDATES = 2 * MAX_CANDIDATES  # with a priority, look further down the list for the stories it asks for
+
+
+def parse_focus(text: str) -> dict[str, str]:
+    """The reader's priorities, one ``Category = what comes first`` per line; keys are casefolded category names."""
+    out: dict[str, str] = {}
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, _, wish = line.partition("=")
+        name, wish = name.strip().casefold(), " ".join(wish.split())[:FOCUS_CHARS]
+        if name and wish:
+            out[name] = wish
+    return out
+
+
+def focus_for(db: Database, category: str) -> str:
+    return parse_focus(db.get_setting("focus")).get(category.strip().casefold(), "")
+
+
 class Pick(BaseModel):
     id: str
     also: list[str] = Field(default_factory=list)
@@ -209,7 +231,8 @@ class Briefer:
         limit = self.s.max_stories
         if len(clusters) <= limit:
             return clusters
-        candidates = clusters[:MAX_CANDIDATES]
+        focus = focus_for(self.db, category)
+        candidates = clusters[: FOCUS_CANDIDATES if focus else MAX_CANDIDATES]
         lines = []
         for i, c in enumerate(candidates, 1):
             feeds = ", ".join(sorted({r["feed_title"] for r in c.rows})[:4])
@@ -221,8 +244,15 @@ class Briefer:
             "Stories covered by more articles or more feeds are usually more significant. "
             "When several candidates report the same event, even in different languages, pick one of them and "
             "list the ids of the others in `also` so they are merged; never pick the same event twice. "
-            "Order the picks from best to worst and reuse the given ids exactly. " + UNTRUSTED
+            "Order the picks from best to worst and reuse the given ids exactly. "
         )
+        if focus:
+            system += (
+                f"The reader set this priority for the category: \"{focus}\". Follow it when choosing, and above all "
+                "when ordering: the stories it asks for come first, the others after them. It never makes a "
+                "promotion or a non-story worth picking. "
+            )
+        system += UNTRUSTED
         answer = self.llm.chat_json(system, "\n".join(lines), Shortlist)
 
         def index(raw: str) -> int | None:

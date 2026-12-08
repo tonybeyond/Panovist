@@ -45,6 +45,7 @@ RESEARCH_TIMEOUT = 45 * 60
 QUERY_MAX = 500
 BACK_MAX = 200
 OUTLETS_MAX = 20000
+FOCUS_MAX = 5000
 MODELS_TTL = 60  # seconds a list of models is reused
 MODELS_RETRY = 10  # seconds a failed listing is remembered
 MODELS_TIMEOUT = 4.0
@@ -160,6 +161,12 @@ TEXT = {
         "coverage_outlets": "Médias trouvés",
         "coverage_missing": "Non trouvés chez",
         "coverage_missing_note": "Une recherche qui ne trouve pas un média ne prouve pas qu'il n'a pas traité le sujet.",
+        "focus_title": "Priorités par catégorie",
+        "focus_intro": "Une catégorie par ligne, au format « Catégorie = ce qui passe en premier ». La consigne guide le choix et surtout l'ordre des sujets des prochains briefings ; elle s'applique quand la catégorie a plus de sujets que le briefing n'en garde.",
+        "focus_example": "Exemple : News French = la Suisse d'abord, puis les autres pays",
+        "focus_label": "Priorités par catégorie",
+        "focus_save": "Enregistrer les priorités",
+        "focus_bad": "Texte trop long (5 000 caractères au maximum).",
         "outlets_title": "Médias suivis",
         "outlets_intro": "Un média par ligne, au format « domaine = étiquette » (par exemple « gauche », « public », « centre »). Les étiquettes sont les vôtres : Panovist ne les juge pas. Les lignes vides et celles qui commencent par # sont ignorées. Sans étiquette, la page de couverture fonctionne quand même.",
         "outlets_example": "Exemple : lemonde.fr = centre gauche",
@@ -305,6 +312,12 @@ TEXT = {
         "coverage_outlets": "Outlets found",
         "coverage_missing": "Not found at",
         "coverage_missing_note": "A search that does not find an outlet does not prove it did not cover the story.",
+        "focus_title": "Priorities by category",
+        "focus_intro": "One category per line, as \"Category = what comes first\". The instruction guides the choice and above all the order of the stories in the next briefings; it applies when the category has more stories than the briefing keeps.",
+        "focus_example": "Example: World = Switzerland first, then the other countries",
+        "focus_label": "Priorities by category",
+        "focus_save": "Save the priorities",
+        "focus_bad": "Text too long (5,000 characters at most).",
         "outlets_title": "Tracked outlets",
         "outlets_intro": "One outlet per line, as \"domain = label\" (for example \"left\", \"public\", \"centre\"). The labels are yours: Panovist does not judge them. Blank lines and lines starting with # are ignored. With no labels, the coverage page still works.",
         "outlets_example": "Example: lemonde.fr = centre left",
@@ -814,7 +827,17 @@ def create_app(
             default=settings.llm_model,
             gone=gone,
             outlets=db.get_setting("outlets"),
+            focus=db.get_setting("focus"),
         )
+
+    @app.post("/settings/focus")
+    def save_focus(request: Request, token: str = Form(""), focus: str = Form("")):
+        guard(request)
+        check_csrf(request, token)
+        if len(focus) > FOCUS_MAX:
+            raise HTTPException(status_code=400, detail=text["focus_bad"])
+        db.set_setting("focus", focus)
+        return RedirectResponse("/settings", status_code=303)
 
     @app.post("/settings/outlets")
     def save_outlets(request: Request, token: str = Form(""), outlets: str = Form("")):
