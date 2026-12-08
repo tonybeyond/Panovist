@@ -59,8 +59,8 @@ set -a; . ./.env; set +a
 uv run panovist serve --port 8080
 ```
 
-`uv run panovist run` builds today's briefings from the command line, and
-`uv run panovist categories` lists the categories that would get one.
+`uv run panovist run` builds today's briefings from the command line (`--model NAME` uses another chat model
+for that run only), and `uv run panovist categories` lists the categories that would get one.
 
 ## Configuration
 
@@ -93,6 +93,20 @@ accepts a `*_FILE` variant holding the path of a file that contains the value.
 
 The clustering threshold depends on the embedding model and on your feeds. Lower it if the same event
 shows up as several stories, raise it if unrelated articles are grouped.
+
+## Choosing and comparing models
+
+The **Settings** page lists the chat models your server offers (Ollama `/api/tags`, or `/models` on an
+OpenAI-compatible endpoint; embedding models are left out) and lets you pick the one that writes the briefings.
+The choice is stored in the database and applies to the next briefings, whether scheduled, refreshed or started
+with `panovist run`; briefings already written are not rewritten. `PANOVIST_LLM_MODEL` stays the default until you
+choose one, and choosing "default" goes back to it. Verification keeps using `PANOVIST_LLM_MODEL`.
+
+On a finished briefing, **Compare with another model** writes a second version of it with a model you pick, from
+the same stored articles and groups, and shows the two side by side with their figures (stories, flagged
+sentences, model calls, tokens, duration). The current briefing is not touched, there is at most one comparison per
+day and category (a new one replaces it), and from the comparison page you can adopt the new model for the next
+briefings. Each model chooses its own stories, so the two lists can differ.
 
 ## Verification
 

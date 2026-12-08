@@ -14,13 +14,14 @@
       <a class="brand" href="/"><span class="mark" aria-hidden="true"></span>Panovist</a>
       <nav>
         {% block nav %}{% endblock %}
+        {% if show_settings %}<a class="navlink" href="/settings">{{ t.settings }}</a>{% endif %}
         {% if auth %}
         <form method="post" action="/logout"><input type="hidden" name="token" value="{{ csrf }}"><button class="ghost">{{ t.logout }}</button></form>
         {% endif %}
       </nav>
     </div>
   </header>
-  <main>
+  <main{% block mainclass %}{% endblock %}>
     {% if last_error %}<p class="notice bad">{{ t.last_error }} : {{ last_error }}</p>{% endif %}
     {% block main %}{% endblock %}
   </main>

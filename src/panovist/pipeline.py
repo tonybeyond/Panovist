@@ -131,12 +131,16 @@ class Briefer:
     def categories(self) -> list[str]:
         return [c for c in self.fresh.categories() if c.lower() not in self.s.excluded]
 
-    def run(self, day: str, category: str, now: int | None = None) -> str:
-        """Build the briefing of ``category`` for ``day``; returns the final status."""
-        bid = self.db.start_briefing(day, category, self.llm.model)
+    def run(self, day: str, category: str, now: int | None = None, variant: str = "") -> str:
+        """Build the briefing of ``category`` for ``day``; returns the final status.
+
+        ``variant`` keeps a comparison briefing apart from the normal one (``"compare"``). A comparison does not
+        fetch anything: it starts from the articles already stored for the day, so both versions share them.
+        """
+        bid = self.db.start_briefing(day, category, self.llm.model, variant)
         before = (self.llm.calls, self.llm.tokens_in, self.llm.tokens_out)
         try:
-            status = self._run(bid, day, category, now or int(time.time()))
+            status = self._run(bid, day, category, now or int(time.time()), fetch=not variant)
             self.db.finish_briefing(bid, status)
         except Exception as exc:  # the briefing must end in a visible state
             log.exception("briefing %s / %s failed", day, category)
@@ -150,17 +154,18 @@ class Briefer:
         )
         return status
 
-    def _run(self, bid: int, day: str, category: str, now: int) -> str:
-        self.db.update_briefing(bid, step="fetch")
-        fetched = self.fresh.stream(category, now - self.s.window_hours * 3600)
-        old = self.db.known_before([a.id for a in fetched], day)
-        seen_urls: set[str] = set()
-        for a in fetched:
-            key = canonical_url(a.url) or a.id
-            if a.id in old or not a.title or key in seen_urls:
-                continue
-            seen_urls.add(key)
-            self.db.upsert_article(a, day)
+    def _run(self, bid: int, day: str, category: str, now: int, fetch: bool = True) -> str:
+        if fetch:
+            self.db.update_briefing(bid, step="fetch")
+            fetched = self.fresh.stream(category, now - self.s.window_hours * 3600)
+            old = self.db.known_before([a.id for a in fetched], day)
+            seen_urls: set[str] = set()
+            for a in fetched:
+                key = canonical_url(a.url) or a.id
+                if a.id in old or not a.title or key in seen_urls:
+                    continue
+                seen_urls.add(key)
+                self.db.upsert_article(a, day)
         rows = self.db.day_articles(day, category)
         self.db.update_briefing(bid, n_articles=len(rows))
         if not rows:
@@ -285,12 +290,18 @@ class Briefer:
         return draft.headline.strip(), draft.why_it_matters.strip(), sentences
 
 
-def build(settings: Settings, db: Database) -> Briefer:
+def chosen_model(settings: Settings, db: Database) -> str:
+    """The model that writes briefings: the one picked in the UI, else the configured default."""
+    return db.get_setting("llm_model") or settings.llm_model
+
+
+def build(settings: Settings, db: Database, model: str | None = None) -> Briefer:
+    """A briefer using ``model`` when given, else the chosen model."""
     fresh = FreshRSS(settings.freshrss_url, settings.freshrss_user, settings.freshrss_password)
     llm = LLM(
         settings.llm_api,
         settings.llm_url,
-        settings.llm_model,
+        model or chosen_model(settings, db),
         settings.embed_model,
         api_key=settings.llm_key,
         timeout=settings.llm_timeout,

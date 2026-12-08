@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ t.settings }} · Panovist{% endblock %}
+{% block main %}
+<header class="hero">
+  <a class="back" href="/">← {{ t.title }}</a>
+  <h1 class="small">{{ t.settings }}</h1>
+  <p class="lede">{{ t.settings_intro }}</p>
+</header>
+<p class="current"><span class="label">{{ t.settings_current }}</span> <strong>{{ current }}</strong>
+  <span class="muted">({% if chosen %}{{ t.settings_from_chosen }}{% else %}{{ t.settings_from_default }}{% endif %})</span></p>
+{% if models is none %}
+<p class="notice warn">{{ t.settings_unavailable }} {{ error }}</p>
+{% else %}
+<form class="choices" method="post" action="/settings">
+  <input type="hidden" name="token" value="{{ csrf }}">
+  <fieldset>
+    <legend class="visually-hidden">{{ t.settings_current }}</legend>
+    <label class="choice"><input type="radio" name="model" value=""{% if not chosen %} checked{% endif %}> <span>{{ t.settings_default | replace("{model}", default) }}</span></label>
+    {% for m in models %}
+    <label class="choice"><input type="radio" name="model" value="{{ m }}"{% if m == chosen %} checked{% endif %}> <span>{{ m }}</span></label>
+    {% endfor %}
+  </fieldset>
+  <button>{{ t.settings_save }}</button>
+</form>
+{% endif %}
+{% endblock %}

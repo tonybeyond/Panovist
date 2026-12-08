@@ -51,6 +51,28 @@ class LLM:
         self.tokens_in = 0
         self.tokens_out = 0
 
+    def close(self) -> None:
+        self._client.close()
+
+    # --- models -------------------------------------------------------
+
+    def models(self) -> list[str]:
+        """Chat models the server offers, sorted, without the embedding model."""
+        ollama = self.api == "ollama"
+        try:
+            r = self._client.get(self.url + ("/api/tags" if ollama else "/models"))
+            if r.status_code != 200:
+                raise LLMError(f"model list failed (HTTP {r.status_code}): {r.text[:200]}")
+            rows = r.json()["models" if ollama else "data"]
+            names = [str(m["name" if ollama else "id"]) for m in rows]
+        except httpx.HTTPError as exc:
+            raise LLMError(f"model list failed: {type(exc).__name__}: {exc}") from exc
+        except (ValueError, KeyError, TypeError) as exc:
+            raise LLMError("model list failed: unexpected answer from the server") from exc
+        base = self.embed_model.split(":")[0]
+        keep = [n for n in set(names) if "embed" not in n.lower() and n != self.embed_model and n.split(":")[0] != base]
+        return sorted(keep, key=str.lower)
+
     # --- chat ---------------------------------------------------------
 
     def _chat(self, messages: list[dict], schema: dict) -> str:

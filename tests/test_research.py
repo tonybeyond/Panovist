@@ -243,3 +243,12 @@ def test_buttons_and_see_the_research_link(tmp_path):
         assert "See the research" not in c.get(f"/v/{vid}").text
         rid2 = int(re.search(r"/r/(\d+)", launch(c, "The council approved 48 million.").headers["location"]).group(1))
         assert f'href="/r/{rid2}"' in c.get(f"/v/{vid}").text
+
+
+def test_numbered_citation_links_of_a_report_are_rendered():
+    from panovist.mdlite import render
+
+    out = render("Fait [[24]](https://a.example/x%5Fy.html)[[1]](https://b.example/z) et [[3]](javascript:alert(1)) fin [2].")
+    assert '<a href="https://a.example/x%5Fy.html" rel="noopener noreferrer" target="_blank">[24]</a>' in out
+    assert '<a href="https://b.example/z" rel="noopener noreferrer" target="_blank">[1]</a>' in out
+    assert "javascript" not in out and "[3]" in out and "fin [2]." in out

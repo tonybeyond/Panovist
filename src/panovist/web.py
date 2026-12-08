@@ -28,6 +28,7 @@ from . import __version__
 from .config import Settings
 from .db import Database
 from .deepresearch import DeepResearch, DeepResearchError
+from .llm import LLM, LLMError
 from .mdlite import render
 from .pipeline import build
 from .searx import Searx
@@ -42,6 +43,9 @@ POLL_EVERY = 4  # seconds between two polls of the research service for one rese
 RESEARCH_TIMEOUT = 45 * 60
 QUERY_MAX = 500
 BACK_MAX = 200
+MODELS_TTL = 60  # seconds a list of models is reused
+MODELS_RETRY = 10  # seconds a failed listing is remembered
+MODELS_TIMEOUT = 4.0
 
 TEXT = {
     "fr": {
@@ -138,6 +142,32 @@ TEXT = {
         "research_disclaimer": "Ce rapport est rédigé automatiquement à partir de sources web et peut contenir des erreurs. Vérifiez les sources.",
         "research_service": "Ouvrir dans le service de recherche",
         "research_bad": "Question vide ou trop longue (500 caractères au maximum).",
+        "model": "Modèle",
+        "settings": "Réglages",
+        "settings_intro": "Le modèle choisi ici écrira les prochains briefings, programmés ou actualisés ; les briefings déjà écrits ne sont pas réécrits.",
+        "settings_current": "Modèle actuel",
+        "settings_from_chosen": "choisi ici",
+        "settings_from_default": "modèle par défaut du serveur",
+        "settings_default": "Modèle par défaut ({model})",
+        "settings_save": "Enregistrer",
+        "settings_unavailable": "La liste des modèles n'a pas pu être lue, le choix est impossible pour le moment. Réessayez dans une minute.\u00a0:",
+        "settings_bad": "Ce modèle n'est pas proposé par le serveur.",
+        "compare": "Comparer avec un autre modèle",
+        "compare_title": "Comparer avec quel modèle\u00a0?",
+        "compare_help": "Écrit une seconde version de ce briefing avec le modèle choisi, sans toucher à l'actuel. Comptez quelques minutes.",
+        "compare_confirm": "Lancer la comparaison",
+        "compare_view": "Voir la comparaison",
+        "compare_page": "Comparaison de modèles",
+        "compare_current": "Briefing actuel",
+        "compare_other": "Comparaison",
+        "compare_running": "Comparaison en cours\u00a0: la seconde version s'écrit, comptez quelques minutes. La page se recharge toute seule.",
+        "compare_note": "Les deux versions partent des mêmes articles et des mêmes groupes, mais chaque modèle choisit ses propres sujets\u00a0: les listes peuvent donc différer.",
+        "compare_flagged": "phrases signalées",
+        "compare_use": "Utiliser ce modèle pour les prochains briefings",
+        "compare_back": "Retour au briefing",
+        "compare_busy": "Une actualisation ou une comparaison est déjà en cours. Réessayez dans un instant.",
+        "compare_bad": "Ce modèle n'est pas proposé, ou c'est celui qui a écrit ce briefing.",
+        "compare_not_done": "Le briefing doit être terminé pour être comparé.",
     },
     "en": {
         "title": "Briefing",
@@ -233,6 +263,32 @@ TEXT = {
         "research_disclaimer": "This report is machine-written from web sources and can be wrong. Check the sources.",
         "research_service": "Open in the research service",
         "research_bad": "Empty or too long a question (500 characters at most).",
+        "model": "Model",
+        "settings": "Settings",
+        "settings_intro": "The model chosen here writes the next briefings, scheduled or refreshed; the briefings already written are not rewritten.",
+        "settings_current": "Current model",
+        "settings_from_chosen": "chosen here",
+        "settings_from_default": "the server's default model",
+        "settings_default": "Default model ({model})",
+        "settings_save": "Save",
+        "settings_unavailable": "The list of models could not be read, so no choice is possible right now. Try again in a minute:",
+        "settings_bad": "That model is not offered by the server.",
+        "compare": "Compare with another model",
+        "compare_title": "Compare with which model?",
+        "compare_help": "Writes a second version of this briefing with the chosen model, without touching the current one. It takes a few minutes.",
+        "compare_confirm": "Start the comparison",
+        "compare_view": "See the comparison",
+        "compare_page": "Model comparison",
+        "compare_current": "Current briefing",
+        "compare_other": "Comparison",
+        "compare_running": "Comparison in progress: the second version is being written, it takes a few minutes. This page reloads by itself.",
+        "compare_note": "Both versions start from the same articles and groups, but each model chooses its own stories, so the lists can differ.",
+        "compare_flagged": "flagged sentences",
+        "compare_use": "Use this model for the next briefings",
+        "compare_back": "Back to the briefing",
+        "compare_busy": "A refresh or a comparison is already running. Try again in a moment.",
+        "compare_bad": "That model is not offered, or it is the one that wrote this briefing.",
+        "compare_not_done": "The briefing must be finished before it can be compared.",
     },
 }
 
@@ -284,6 +340,16 @@ def local_path(back: str) -> str:
 
 def now() -> float:
     return time.time()
+
+
+def human_duration(seconds: int) -> str:
+    """90 -> '1 min 30 s', 45 -> '45 s', 3720 -> '1 h 02 min' (non-breaking spaces)."""
+    seconds = max(int(seconds), 0)
+    if seconds < 60:
+        return f"{seconds}\u00a0s"
+    if seconds < 3600:
+        return f"{seconds // 60}\u00a0min {seconds % 60:02d}\u00a0s"
+    return f"{seconds // 3600}\u00a0h {seconds % 3600 // 60:02d}\u00a0min"
 
 
 def story_view(story, articles: dict, latest: dict[str, int] | None = None) -> dict:
@@ -347,6 +413,7 @@ def create_app(
     settings: Settings,
     verifier_factory: Callable[[Database], Verifier] | None = None,
     research_client: DeepResearch | None = None,
+    models_provider: Callable[[], list[str]] | None = None,
 ) -> FastAPI:
     db = Database(settings.db_path)
     templates = Jinja2Templates(directory=HERE / "templates")
@@ -385,6 +452,35 @@ def create_app(
 
     def today() -> str:
         return datetime.now(tz).date().isoformat()
+
+    models_cache: dict = {"at": 0.0, "models": None, "error": ""}
+    models_lock = threading.Lock()
+
+    def fetch_models() -> list[str]:
+        llm = LLM(
+            settings.llm_api, settings.llm_url, settings.llm_model, settings.embed_model,
+            api_key=settings.llm_key, timeout=MODELS_TIMEOUT,
+        )
+        try:
+            return llm.models()
+        finally:
+            llm.close()
+
+    def list_models(fresh: bool = False) -> tuple[list[str] | None, str]:
+        """Models the server offers (None and a reason when it cannot be asked), cached for MODELS_TTL seconds."""
+        with models_lock:
+            t = now()
+            ttl = MODELS_TTL if models_cache["models"] is not None else MODELS_RETRY
+            if fresh or models_cache["at"] == 0.0 or t - models_cache["at"] >= ttl:
+                try:
+                    models_cache.update(models=(models_provider or fetch_models)(), error="")
+                except LLMError as exc:
+                    models_cache.update(models=None, error=str(exc))
+                models_cache["at"] = t
+            return models_cache["models"], models_cache["error"]
+
+    def chosen_model() -> str:
+        return db.get_setting("llm_model")
 
     def run_day(day: str, categories: list[str] | None = None) -> None:
         if not run_lock.acquire(blocking=False):
@@ -458,6 +554,7 @@ def create_app(
             "verify_on": settings.verify_enabled,
             "research_on": settings.research_enabled,
             "hour": settings.schedule_hour,
+            "show_settings": name != "login.html",
         }
         return templates.TemplateResponse(request, name, base | context)
 
@@ -554,12 +651,18 @@ def create_app(
         if settings.verify_enabled:
             latest = {aid: v["id"] for aid in articles if (v := db.latest_verification(aid))}
         views = [story_view(s, articles, latest) for s in stories]
+        others: list[str] = []
+        if b["status"] == "done":
+            models, _ = list_models()
+            others = [m for m in models or [] if m != b["model"]]
         return page(
             request,
             "briefing.html",
             day=day,
             b=b,
             stories=views,
+            compare_models=others,
+            has_compare=db.briefing(day, category, "compare") is not None,
             refresh=b["status"] == "running",
             today=today(),
             researched=researched([squash(s["headline"]) for s in views]),
@@ -573,6 +676,100 @@ def create_app(
         threading.Thread(target=run_day, args=(day, [category] if category else None), daemon=True).start()
         time.sleep(0.3)  # let the first briefing row appear before the redirect
         return RedirectResponse(f"/d/{day}/{category}" if category and db.briefing(day, category) else f"/d/{day}", status_code=303)
+
+    def run_compare(bid: int, day: str, category: str, model: str) -> None:
+        try:
+            build(settings, db, model).run(day, category, variant="compare")
+        except Exception as exc:  # e.g. the model client cannot be built: the page must still end in a state
+            log.exception("comparison %s / %s failed", day, category)
+            db.finish_briefing(bid, "failed", f"{type(exc).__name__}: {exc}")
+        finally:
+            run_lock.release()
+
+    @app.post("/compare")
+    def compare(
+        request: Request,
+        token: str = Form(""),
+        day: str = Form(""),
+        category: str = Form(""),
+        model: str = Form(""),
+    ):
+        guard(request)
+        check_csrf(request, token)
+        b = db.briefing(day, category) if DAY.fullmatch(day) else None
+        if b is None:
+            raise HTTPException(status_code=404)
+        if b["status"] != "done":
+            raise HTTPException(status_code=409, detail=text["compare_not_done"])
+        models, error = list_models(fresh=True)
+        if models is None:
+            raise HTTPException(status_code=503, detail=f"{text['settings_unavailable']} {error}")
+        if model not in models or model == b["model"]:
+            raise HTTPException(status_code=400, detail=text["compare_bad"])
+        if not run_lock.acquire(blocking=False):
+            raise HTTPException(status_code=409, detail=text["compare_busy"])
+        try:
+            bid = db.start_briefing(day, category, model, "compare")  # the page exists before the run is under way
+            threading.Thread(target=run_compare, args=(bid, day, category, model), daemon=True).start()
+        except Exception:
+            run_lock.release()
+            raise
+        return RedirectResponse(f"/d/{day}/{quote(category)}/compare", status_code=303)
+
+    @app.get("/d/{day}/{category}/compare", response_class=HTMLResponse)
+    def compare_page(request: Request, day: str, category: str):
+        guard(request)
+        b = db.briefing(day, category) if DAY.fullmatch(day) else None
+        c = db.briefing(day, category, "compare") if b else None
+        if b is None or c is None:
+            raise HTTPException(status_code=404)
+        rows = [(b, "l", text["compare_current"]), (c, "r", text["compare_other"])]
+        stories = {r["id"]: db.stories(r["id"]) for r, _, _ in rows}
+        ids = {aid for ss in stories.values() for s in ss for aid in json.loads(s["article_ids"])}
+        articles = db.articles_by_id(sorted(ids))
+        chosen = chosen_model() or settings.llm_model
+        cols = []
+        for r, p, label in rows:
+            views = [story_view(s, articles) for s in stories[r["id"]]]
+            cols.append(
+                {
+                    "b": r, "p": p, "label": label, "stories": views,
+                    "flagged": sum(x["flagged"] for v in views for x in v["sentences"]),
+                    "tokens": r["tokens_in"] + r["tokens_out"],
+                    "duration": human_duration(r["finished_at"] - r["started_at"]) if r["finished_at"] else "",
+                    "use": p == "r" and r["status"] == "done" and r["model"] != chosen,
+                }
+            )
+        return page(request, "compare.html", day=day, category=category, cols=cols, refresh=c["status"] == "running")
+
+    @app.get("/settings", response_class=HTMLResponse)
+    def settings_page(request: Request):
+        guard(request)
+        models, error = list_models()
+        chosen = chosen_model()
+        return page(
+            request,
+            "settings.html",
+            models=models,
+            error=error,
+            chosen=chosen,
+            current=chosen or settings.llm_model,
+            default=settings.llm_model,
+        )
+
+    @app.post("/settings")
+    def save_settings(request: Request, token: str = Form(""), model: str = Form(""), back: str = Form("")):
+        guard(request)
+        check_csrf(request, token)
+        model = model.strip()
+        if model:  # the empty value means "back to the configured default"
+            models, error = list_models(fresh=True)
+            if models is None:
+                raise HTTPException(status_code=503, detail=f"{text['settings_unavailable']} {error}")
+            if model not in models:
+                raise HTTPException(status_code=400, detail=text["settings_bad"])
+        db.set_setting("llm_model", model)
+        return RedirectResponse(local_path(back) or "/settings", status_code=303)
 
     def run_verification(vid: int) -> None:
         try:

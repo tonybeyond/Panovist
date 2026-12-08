@@ -1,0 +1,50 @@
+{# One story of a briefing. full=false is the compact form of the comparison page: no verification or research actions. #}
+{% from "_research.html" import dig with context %}
+{% macro actions(src) %}{% if verify_on and src.url %}
+        <span class="actions">
+          {% if src.verification %}<a class="chip ok" href="/v/{{ src.verification }}">{{ t.verify_view }}</a>{% endif %}
+          <form method="post" action="/verify">
+            <input type="hidden" name="token" value="{{ csrf }}">
+            <input type="hidden" name="article" value="{{ src.id }}">
+            <button class="chip" title="{{ t.verify_tip }}">{{ t.verify }}</button>
+          </form>
+        </span>{% endif %}{% endmacro %}
+{% macro story(s, base="", p="", full=true, h="h2") %}
+<article class="story" id="{{ p }}story-{{ s.rank }}">
+  <{{ h }}><span class="rank">{{ s.rank }}</span>{{ s.headline }}</{{ h }}>
+  <p class="body">
+    {% for sentence in s.sentences %}
+    <span class="sentence{% if sentence.flagged %} flagged{% endif %}"{% if sentence.flagged %} title="{{ t.flagged }}"{% endif %}>{{ sentence.text }}</span>{% for n in sentence.refs %}<sup><a href="#{{ p }}s{{ s.rank }}-{{ n }}">{{ n }}</a></sup>{% endfor %}
+    {% endfor %}
+  </p>
+  {% if s.why %}<p class="why"><strong>{{ t.why }}</strong> {{ s.why }}</p>{% endif %}
+  <ol class="sources" aria-label="{{ t.sources }}">
+    {% for src in s.cited %}
+    <li id="{{ p }}s{{ s.rank }}-{{ src.n }}">
+      <span class="n">{{ src.n }}</span>
+      <span class="what">
+        {% if src.url %}<a href="{{ src.url }}" rel="noopener noreferrer" target="_blank">{{ src.title }}</a>{% else %}{{ src.title }}{% endif %}
+        <span class="feed">{{ src.feed }}</span>
+      </span>
+      {% if full %}{{ actions(src) }}{% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% if full %}{{ dig(s.headline, base ~ "#story-" ~ s.rank) }}{% endif %}
+  {% if full and s.others %}
+  <details class="others"><summary>{{ t.more }} ({{ s.others | length }})</summary>
+    <ul class="sources">
+      {% for src in s.others %}
+      <li>
+        <span class="what">
+          {% if src.url %}<a href="{{ src.url }}" rel="noopener noreferrer" target="_blank">{{ src.title }}</a>{% else %}{{ src.title }}{% endif %}
+          <span class="feed">{{ src.feed }}</span>
+        </span>
+        {{ actions(src) }}
+      </li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</article>
+{% endmacro %}

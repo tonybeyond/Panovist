@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_story.html" import story with context %}
+{% block title %}{{ t.compare_page }} · {{ category }} · {{ day | longdate }} · Panovist{% endblock %}
+{% block mainclass %} class="wide"{% endblock %}
+{% block main %}
+<header class="hero wide hue-{{ category | hue }}">
+  <a class="back" href="/d/{{ day }}/{{ category | urlencode }}">← {{ t.compare_back }}</a>
+  <p class="kicker">{{ t.compare_page }}</p>
+  <h1><span class="dot" aria-hidden="true"></span>{{ category }}</h1>
+  <p class="lede"><time datetime="{{ day }}">{{ day | longdate }}</time></p>
+</header>
+<p class="notice plain">{{ t.compare_note }}</p>
+<div class="compare">
+  {% for col in cols %}
+  <section class="col" aria-labelledby="{{ col.p }}model">
+    <header class="colhead">
+      <p class="kicker">{{ col.label }}</p>
+      <h2 id="{{ col.p }}model">{{ col.b.model }}</h2>
+      <p class="figures">{{ col.stories | length }} {{ t.stories }} · <span title="{{ t.flagged }}">{{ col.flagged }} {{ t.compare_flagged }}</span>{% if col.b.llm_calls %} · {{ col.b.llm_calls }} {{ t.cost }} · {{ col.tokens }} {{ t.tokens }}{% endif %}{% if col.duration %} · {{ col.duration }}{% endif %}</p>
+    </header>
+    {% if col.b.status == "running" %}<p class="notice info">{{ t.compare_running }}{% if col.b.step %} ({{ col.b.step }}){% endif %}</p>{% endif %}
+    {% if col.b.status == "failed" %}<p class="notice bad">{{ t.failed }}&nbsp;: {{ col.b.error }}</p>{% endif %}
+    {% if col.b.status == "empty" %}<p class="notice">{{ t.empty }}</p>{% endif %}
+    {% for s in col.stories %}
+    {{ story(s, "", col.p, false, "h3") }}
+    {% endfor %}
+    {% if col.use %}
+    <form class="use" method="post" action="/settings">
+      <input type="hidden" name="token" value="{{ csrf }}">
+      <input type="hidden" name="model" value="{{ col.b.model }}">
+      <input type="hidden" name="back" value="/d/{{ day }}/{{ category | urlencode }}/compare">
+      <button>{{ t.compare_use }}</button>
+    </form>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

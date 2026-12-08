@@ -10,6 +10,31 @@ from pathlib import Path
 
 import numpy as np
 
+BRIEFINGS_DDL = """
+CREATE TABLE {name} (
+    id INTEGER PRIMARY KEY,
+    day TEXT NOT NULL,
+    category TEXT NOT NULL,
+    status TEXT NOT NULL,            -- running | done | empty | failed
+    step TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER,
+    n_articles INTEGER NOT NULL DEFAULT 0,
+    n_clusters INTEGER NOT NULL DEFAULT 0,
+    llm_calls INTEGER NOT NULL DEFAULT 0,
+    tokens_in INTEGER NOT NULL DEFAULT 0,
+    tokens_out INTEGER NOT NULL DEFAULT 0,
+    model TEXT NOT NULL DEFAULT '',
+    variant TEXT NOT NULL DEFAULT '',   -- '' the normal briefing | 'compare' the comparison with another model
+    UNIQUE (day, category, variant)
+);
+"""
+BRIEFING_COLUMNS = (
+    "id, day, category, status, step, error, started_at, finished_at, n_articles, n_clusters, "
+    "llm_calls, tokens_in, tokens_out, model"
+)
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS articles (
     id TEXT PRIMARY KEY,
@@ -26,24 +51,6 @@ CREATE TABLE IF NOT EXISTS articles (
     first_day TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS articles_day ON articles (first_day, category);
-
-CREATE TABLE IF NOT EXISTS briefings (
-    id INTEGER PRIMARY KEY,
-    day TEXT NOT NULL,
-    category TEXT NOT NULL,
-    status TEXT NOT NULL,            -- running | done | empty | failed
-    step TEXT NOT NULL DEFAULT '',
-    error TEXT NOT NULL DEFAULT '',
-    started_at INTEGER NOT NULL,
-    finished_at INTEGER,
-    n_articles INTEGER NOT NULL DEFAULT 0,
-    n_clusters INTEGER NOT NULL DEFAULT 0,
-    llm_calls INTEGER NOT NULL DEFAULT 0,
-    tokens_in INTEGER NOT NULL DEFAULT 0,
-    tokens_out INTEGER NOT NULL DEFAULT 0,
-    model TEXT NOT NULL DEFAULT '',
-    UNIQUE (day, category)
-);
 
 CREATE TABLE IF NOT EXISTS stories (
     id INTEGER PRIMARY KEY,
@@ -107,7 +114,12 @@ CREATE TABLE IF NOT EXISTS researches (
     finished_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS researches_query ON researches (query, id);
-"""
+
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+""" + BRIEFINGS_DDL.format(name="IF NOT EXISTS briefings")
 
 
 class Database:
@@ -120,6 +132,7 @@ class Database:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA foreign_keys=ON")
             self._conn.executescript(SCHEMA)
+            self._migrate_briefings()
             # A run interrupted by a restart must not stay "running" forever.
             self._conn.execute(
                 "UPDATE briefings SET status='failed', error='interrupted by a restart' WHERE status='running'"
@@ -128,6 +141,29 @@ class Database:
                 "UPDATE verifications SET status='failed', error='interrupted by a restart' WHERE status='running'"
             )
             self._conn.commit()
+
+    def _migrate_briefings(self) -> None:
+        """Databases from before comparisons lack ``briefings.variant`` and its UNIQUE key: rebuild the table.
+
+        SQLite cannot alter a UNIQUE constraint. Foreign keys are switched off for the rebuild (a DROP would
+        otherwise cascade into ``stories``) and the ids are copied unchanged so ``stories.briefing_id`` stays valid.
+        """
+        if any(r["name"] == "variant" for r in self._conn.execute("PRAGMA table_info(briefings)")):
+            return
+        self._conn.commit()
+        self._conn.execute("PRAGMA foreign_keys=OFF")  # a no-op inside a transaction, so set it first
+        try:
+            self._conn.executescript(
+                "BEGIN;\nDROP TABLE IF EXISTS briefings_new;\n"
+                + BRIEFINGS_DDL.format(name="briefings_new")
+                + f"INSERT INTO briefings_new ({BRIEFING_COLUMNS}) SELECT {BRIEFING_COLUMNS} FROM briefings;\n"
+                "DROP TABLE briefings;\nALTER TABLE briefings_new RENAME TO briefings;\nCOMMIT;"
+            )
+        except Exception:
+            self._conn.rollback()
+            raise
+        finally:
+            self._conn.execute("PRAGMA foreign_keys=ON")
 
     def close(self) -> None:
         with self._lock:
@@ -180,12 +216,24 @@ class Database:
     def set_fulltext(self, article_id: str, text: str) -> None:
         self._x("UPDATE articles SET fulltext=? WHERE id=?", (text, article_id))
 
+    # --- settings -----------------------------------------------------
+
+    def get_setting(self, key: str, default: str = "") -> str:
+        rows = self._q("SELECT value FROM settings WHERE key=?", (key,))
+        return rows[0]["value"] if rows else default
+
+    def set_setting(self, key: str, value: str) -> None:
+        self._x(
+            "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value=excluded.value",
+            (key, value),
+        )
+
     # --- briefings ----------------------------------------------------
 
-    def start_briefing(self, day: str, category: str, model: str) -> int:
-        """Create or reset the (day, category) briefing and return its id."""
+    def start_briefing(self, day: str, category: str, model: str, variant: str = "") -> int:
+        """Create or reset the (day, category, variant) briefing and return its id."""
         with self._lock:
-            row = self._q("SELECT id FROM briefings WHERE day=? AND category=?", (day, category))
+            row = self._q("SELECT id FROM briefings WHERE day=? AND category=? AND variant=?", (day, category, variant))
             now = int(time.time())
             if row:
                 bid = row[0]["id"]
@@ -197,8 +245,8 @@ class Database:
                 )
                 return bid
             return self._x(
-                "INSERT INTO briefings (day, category, status, started_at, model) VALUES (?,?, 'running', ?, ?)",
-                (day, category, now, model),
+                "INSERT INTO briefings (day, category, status, started_at, model, variant) VALUES (?,?, 'running', ?, ?, ?)",
+                (day, category, now, model, variant),
             )
 
     def update_briefing(self, bid: int, **fields) -> None:
@@ -216,18 +264,20 @@ class Database:
             (bid, rank, headline, why, json.dumps(sentences, ensure_ascii=False), json.dumps(article_ids)),
         )
 
-    def briefing(self, day: str, category: str) -> sqlite3.Row | None:
-        rows = self._q("SELECT * FROM briefings WHERE day=? AND category=?", (day, category))
+    def briefing(self, day: str, category: str, variant: str = "") -> sqlite3.Row | None:
+        rows = self._q("SELECT * FROM briefings WHERE day=? AND category=? AND variant=?", (day, category, variant))
         return rows[0] if rows else None
 
     def briefings_for(self, day: str) -> list[sqlite3.Row]:
-        return self._q("SELECT * FROM briefings WHERE day=? ORDER BY category COLLATE NOCASE", (day,))
+        """The normal briefings of a day; comparisons are only reached through ``briefing(..., 'compare')``."""
+        return self._q("SELECT * FROM briefings WHERE day=? AND variant='' ORDER BY category COLLATE NOCASE", (day,))
 
     def stories(self, bid: int) -> list[sqlite3.Row]:
         return self._q("SELECT * FROM stories WHERE briefing_id=? ORDER BY rank", (bid,))
 
     def days(self, limit: int = 60) -> list[str]:
-        return [r["day"] for r in self._q("SELECT DISTINCT day FROM briefings ORDER BY day DESC LIMIT ?", (limit,))]
+        rows = self._q("SELECT DISTINCT day FROM briefings WHERE variant='' ORDER BY day DESC LIMIT ?", (limit,))
+        return [r["day"] for r in rows]
 
     def any_running(self) -> bool:
         return bool(self._q("SELECT 1 FROM briefings WHERE status='running' LIMIT 1"))

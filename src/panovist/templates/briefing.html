@@ -1,15 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ b.category }} · {{ day | longdate }} · Panovist{% endblock %}
-{% macro actions(src) %}{% if verify_on and src.url %}
-        <span class="actions">
-          {% if src.verification %}<a class="chip ok" href="/v/{{ src.verification }}">{{ t.verify_view }}</a>{% endif %}
-          <form method="post" action="/verify">
-            <input type="hidden" name="token" value="{{ csrf }}">
-            <input type="hidden" name="article" value="{{ src.id }}">
-            <button class="chip" title="{{ t.verify_tip }}">{{ t.verify }}</button>
-          </form>
-        </span>{% endif %}{% endmacro %}
-{% from "_research.html" import dig with context %}
+{% from "_story.html" import story with context %}
 {% block nav %}
 {% if busy %}
 <span class="pill busy">{{ t.running }}…</span>
@@ -34,49 +25,37 @@
   <a class="back" href="/d/{{ day }}">← {{ t.all }}</a>
   <h1><span class="dot" aria-hidden="true"></span>{{ b.category }}</h1>
   <p class="lede"><time datetime="{{ day }}">{{ day | longdate }}</time> · {{ stories | length }} {{ t.stories }} · {{ b.n_articles }} {{ t.read_articles }}</p>
+  {% if (compare_models and not busy) or has_compare %}
+  <p class="heroactions">
+    {% if compare_models and not busy %}
+    <details class="pop left">
+      <summary class="chip">{{ t.compare }}</summary>
+      <div class="panel">
+        <strong>{{ t.compare_title }}</strong>
+        <p>{{ t.compare_help }}</p>
+        <form method="post" action="/compare">
+          <input type="hidden" name="token" value="{{ csrf }}">
+          <input type="hidden" name="day" value="{{ day }}">
+          <input type="hidden" name="category" value="{{ b.category }}">
+          <label class="visually-hidden" for="compare-model">{{ t.model }}</label>
+          <select id="compare-model" name="model">
+            {% for m in compare_models %}<option value="{{ m }}">{{ m }}</option>{% endfor %}
+          </select>
+          <button>{{ t.compare_confirm }}</button>
+        </form>
+      </div>
+    </details>
+    {% endif %}
+    {% if has_compare %}<a class="chip ok" href="/d/{{ day }}/{{ b.category | urlencode }}/compare">{{ t.compare_view }}</a>{% endif %}
+  </p>
+  {% endif %}
 </header>
 {% if b.status == "running" %}<p class="notice info">{{ t.running_help }}{% if b.step %} ({{ b.step }}){% endif %}</p>{% endif %}
 {% if b.status == "failed" %}<p class="notice bad">{{ t.failed }} : {{ b.error }}</p>{% endif %}
 {% if b.status == "empty" %}<p class="notice">{{ t.empty }}</p>{% endif %}
 
 {% for s in stories %}
-<article class="story" id="story-{{ s.rank }}">
-  <h2><span class="rank">{{ s.rank }}</span>{{ s.headline }}</h2>
-  <p class="body">
-    {% for sentence in s.sentences %}
-    <span class="sentence{% if sentence.flagged %} flagged{% endif %}"{% if sentence.flagged %} title="{{ t.flagged }}"{% endif %}>{{ sentence.text }}</span>{% for n in sentence.refs %}<sup><a href="#s{{ s.rank }}-{{ n }}">{{ n }}</a></sup>{% endfor %}
-    {% endfor %}
-  </p>
-  {% if s.why %}<p class="why"><strong>{{ t.why }}</strong> {{ s.why }}</p>{% endif %}
-  <ol class="sources" aria-label="{{ t.sources }}">
-    {% for src in s.cited %}
-    <li id="s{{ s.rank }}-{{ src.n }}">
-      <span class="n">{{ src.n }}</span>
-      <span class="what">
-        {% if src.url %}<a href="{{ src.url }}" rel="noopener noreferrer" target="_blank">{{ src.title }}</a>{% else %}{{ src.title }}{% endif %}
-        <span class="feed">{{ src.feed }}</span>
-      </span>
-      {{ actions(src) }}
-    </li>
-    {% endfor %}
-  </ol>
-  {{ dig(s.headline, "/d/" ~ day ~ "/" ~ (b.category | urlencode) ~ "#story-" ~ s.rank) }}
-  {% if s.others %}
-  <details class="others"><summary>{{ t.more }} ({{ s.others | length }})</summary>
-    <ul class="sources">
-      {% for src in s.others %}
-      <li>
-        <span class="what">
-          {% if src.url %}<a href="{{ src.url }}" rel="noopener noreferrer" target="_blank">{{ src.title }}</a>{% else %}{{ src.title }}{% endif %}
-          <span class="feed">{{ src.feed }}</span>
-        </span>
-        {{ actions(src) }}
-      </li>
-      {% endfor %}
-    </ul>
-  </details>
-  {% endif %}
-</article>
+{{ story(s, "/d/" ~ day ~ "/" ~ (b.category | urlencode)) }}
 {% endfor %}
 <details class="tech"><summary>{{ t.tech }}</summary>
   <p>{{ b.n_articles }} {{ t.articles }} · {{ b.n_clusters }} {{ t.groups }}{% if b.llm_calls %} · {{ b.llm_calls }} {{ t.cost }} · {{ b.tokens_in + b.tokens_out }} {{ t.tokens }} · {{ b.model }}{% endif %}{% if b.finished_at %} · {{ t.updated }} {{ b.finished_at | clock }}{% endif %}</p>

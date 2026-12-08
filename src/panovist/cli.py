@@ -26,6 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     run = sub.add_parser("run", help="build today's briefings now")
     run.add_argument("--category", action="append", help="only this category (repeatable)")
     run.add_argument("--day", help="day label, YYYY-MM-DD (default: today)")
+    run.add_argument("--model", help="chat model for this run only (default: the model chosen in the web UI)")
     sub.add_parser("categories", help="list the FreshRSS categories that would get a briefing")
     args = parser.parse_args(argv)
 
@@ -49,7 +50,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     db = Database(settings.db_path)
-    briefer = build(settings, db)
+    briefer = build(settings, db, getattr(args, "model", None))
     if args.command == "categories":
         for c in briefer.categories():
             print(c)

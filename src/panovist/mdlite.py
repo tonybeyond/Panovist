@@ -1,6 +1,7 @@
 """mdlite: a safe converter for a restricted Markdown subset."""
 
 import html
+import re
 
 _URL_STOP = frozenset({'<', '>', '"', '`'})
 
@@ -252,6 +253,9 @@ def _render_inline(
     return _render_tokens(tokens)
 
 
+_CITATION = re.compile(r"\[\[(\d{1,4})\]\]\(")
+
+
 def _tokenize_inline(
     text: str,
     allow_links: bool,
@@ -283,6 +287,21 @@ def _tokenize_inline(
             buffer.append(char)
             i += 1
             continue
+
+        cite = _CITATION.match(text, i) if allow_links and char == "[" else None
+        if cite:
+            # Research reports cite as "[[12]](url)": a link whose text is the bracketed number.
+            close_paren = _find_closing_paren(text, cite.end())
+            if close_paren != -1:
+                flush()
+                url = text[cite.end():close_paren].strip()
+                mark = f"[{cite.group(1)}]"
+                if _is_safe_url(url):
+                    escaped_url = html.escape(url, quote=True)
+                    mark = f'<a href="{escaped_url}" rel="noopener noreferrer" target="_blank">{mark}</a>'
+                tokens.append(("html", mark))
+                i = close_paren + 1
+                continue
 
         if allow_links and char == "[":
             # The link text ends at the first "]" and may not contain "[": this keeps
