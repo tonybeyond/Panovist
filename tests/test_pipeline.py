@@ -1,6 +1,6 @@
 from panovist.config import Settings
 from panovist.db import Database
-from panovist.pipeline import FOCUS_CANDIDATES, MAX_CANDIDATES, Briefer, Cluster, Pick, Shortlist, focus_for, parse_focus
+from panovist.pipeline import FOCUS_CANDIDATES, MAX_CANDIDATES, Briefer, Cluster, Pick, Shortlist, by_tier, focus_for, parse_focus
 
 
 class FakeLLM:
@@ -12,7 +12,7 @@ class FakeLLM:
 
     def chat_json(self, system, user, model):
         self.system = system
-        return Shortlist(picks=[Pick(id=i) for i in self.ids])
+        return Shortlist(picks=[Pick(id=i[0], tier=i[1]) if isinstance(i, tuple) else Pick(id=i) for i in self.ids])
 
 
 def cluster(n: int, feeds: set[str]) -> Cluster:
@@ -120,3 +120,36 @@ def test_without_a_priority_nothing_changes(tmp_path):
         assert wish == "" and "priority" not in llm.system
         assert seen[0].count("<story ") == MAX_CANDIDATES
         assert titles == ["story 2", "story 7"]  # C55 and C41 are outside the pool and ignored
+
+
+def test_by_tier_shares_the_places_between_the_levels():
+    assert by_tier([1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3], 8) == [0, 1, 2, 5, 6, 7, 9, 10]  # 3 + 3 + 2
+    assert by_tier([1, 1, 2, 3, 3, 3, 3, 3, 3], 8) == [0, 1, 2, 3, 4, 5, 6, 7]  # short levels give their places away
+    assert by_tier([3, 1, 2, 1, 0, 2, 9], 4) == [1, 3, 2, 0]  # ordered by level; unplaced picks (0, 9) count with the last level
+    assert by_tier([3, 1, 2, 1, 0, 2, 9], 20) == [1, 3, 2, 5, 0, 4, 6]
+    assert by_tier([2, 2, 2], 2) == [0, 1] and by_tier([0, 0, 0], 2) == [0, 1]
+    assert by_tier([], 5) == [] and by_tier([1, 2], 0) == []
+    assert by_tier([1, 1, 1, 1, 2, 2, 2, 2, 3, 3], 3) == [0, 4, 8]
+    assert by_tier([1] * 6 + [2] * 6, 5) == [0, 1, 2, 6, 7]  # the remainder goes to the first level
+
+
+def test_levels_of_the_priority_are_ordered_and_none_crowds_out_the_others(tmp_path):
+    clusters = [cluster(i, {f"F{i}"}) for i in range(1, 31)]
+    # the editor serves the first level generously, mixes the order, and forgets to place one pick
+    picks = [("C1", 1), ("C2", 1), ("C3", 1), ("C4", 1), ("C20", 3), ("C5", 1), ("C10", 2), ("C21", 3), ("C11", 2), ("C30", 0)]
+    titles, llm, seen, wish = focused(tmp_path, clusters, picks, "Tech = Geneva first, then Switzerland, then the rest")
+    assert titles == ["story 1", "story 2", "story 10", "story 20"]  # 2 + 1 + 1; the unplaced pick counts with the last level
+    assert "`tier`" in llm.system and "up to 12" in llm.system
+
+
+def test_the_cap_per_feed_counts_within_each_level(tmp_path):
+    clusters = [cluster(i, {"X"}) for i in range(1, 11)] + [cluster(i, {"Y"}) for i in range(11, 21)]
+    # feed X fills level 1 and is also the only source of level 2: it must not be shut out of level 2
+    picks = [("C1", 1), ("C2", 1), ("C3", 1), ("C4", 1), ("C5", 1), ("C6", 2), ("C7", 2), ("C11", 3)]
+    settings_cap = Settings(_env_file=None).max_per_feed
+    titles, *_ = focused(tmp_path, clusters, picks, "Tech = first this, then that, then the rest")
+    assert settings_cap == 3 and titles == ["story 1", "story 2", "story 6", "story 11"]  # 2 + 1 + 1
+    # within one level the cap still holds: five picks of feed X at level 1 give three, and Y takes the fourth place
+    picks = [("C1", 1), ("C2", 1), ("C3", 1), ("C4", 1), ("C5", 1), ("C11", 1)]
+    titles, *_ = focused(tmp_path, clusters, picks, "Tech = first this, then that")
+    assert titles == ["story 1", "story 2", "story 3", "story 11"]

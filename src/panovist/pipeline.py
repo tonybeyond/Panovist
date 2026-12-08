@@ -49,6 +49,37 @@ def parse_focus(text: str) -> dict[str, str]:
     return out
 
 
+MAX_TIERS = 5
+NO_TIER = MAX_TIERS + 1  # a pick the editor did not place goes after every level
+
+
+def by_tier(tiers: list[int], limit: int) -> list[int]:
+    """Indices of the stories to keep, level by level, so that every level of the priority gets its share.
+
+    ``tiers`` are the levels of the candidate stories, best first within a level. Each level present gets an equal
+    share of ``limit`` (the first levels take the remainder); places a level cannot fill go to the others, first
+    levels first. The result is ordered by level, then as given.
+    """
+    if limit <= 0:
+        return []
+    placed = [t for t in tiers if 1 <= t <= MAX_TIERS]
+    last = max(placed) if placed else NO_TIER  # a pick the editor did not place counts with the rest
+    groups: dict[int, list[int]] = {}
+    for i, t in enumerate(tiers):
+        groups.setdefault(t if 1 <= t <= MAX_TIERS else last, []).append(i)
+    levels = sorted(groups)
+    if not levels:
+        return []
+    base, extra = divmod(limit, len(levels))
+    take = {t: min(len(groups[t]), base + (1 if n < extra else 0)) for n, t in enumerate(levels)}
+    spare = limit - sum(take.values())
+    for t in levels:
+        more = min(spare, len(groups[t]) - take[t])
+        take[t] += more
+        spare -= more
+    return [i for t in levels for i in groups[t][: take[t]]]
+
+
 def focus_for(db: Database, category: str) -> str:
     return parse_focus(db.get_setting("focus")).get(category.strip().casefold(), "")
 
@@ -56,6 +87,7 @@ def focus_for(db: Database, category: str) -> str:
 class Pick(BaseModel):
     id: str
     also: list[str] = Field(default_factory=list)
+    tier: int = 0  # with a reader's priority: 1 what it puts first, 2 what comes second…; the last one is the rest
 
 
 class Shortlist(BaseModel):
@@ -239,7 +271,7 @@ class Briefer:
             lines.append(f'<story id="C{i}" articles="{len(c.rows)}" feeds="{feeds}">{c.title}</story>')
         system = (
             f"You are the editor of a personal daily news briefing for the feed category \"{category}\". "
-            f"From the day's stories, pick up to {2 * limit} that matter most to a well-informed reader: "
+            f"From the day's stories, pick up to {(3 if focus else 2) * limit} that matter most to a well-informed reader: "
             "real events and substantive developments first; skip promotions, deals, listicles, routine package-update notices and near-duplicates. "
             "Stories covered by more articles or more feeds are usually more significant. "
             "When several candidates report the same event, even in different languages, pick one of them and "
@@ -251,6 +283,10 @@ class Briefer:
                 f"The reader set this priority for the category: \"{focus}\". Follow it when choosing, and above all "
                 "when ordering: the stories it asks for come first, the others after them. It never makes a "
                 "promotion or a non-story worth picking. "
+                "Give every pick a `tier`: 1 when it is what the priority puts first, 2 for what it puts second, and "
+                "so on in the order the priority states them; the last tier is for everything the priority calls the "
+                "rest. A story belongs to the first tier it fits. Pick stories for every tier the day's news can "
+                f"fill, about {max(1, limit // 2)} for each, so that no tier crowds out the others. "
             )
         system += UNTRUSTED
         answer = self.llm.chat_json(system, "\n".join(lines), Shortlist)
@@ -259,7 +295,7 @@ class Briefer:
             m = re.fullmatch(r"C(\d+)", raw.strip().upper())
             return int(m.group(1)) - 1 if m and 1 <= int(m.group(1)) <= len(candidates) else None
 
-        picked, used = [], set()
+        picked, used, tiers = [], set(), []
         for p in answer.picks:
             i = index(p.id)
             if i is None or i in used:
@@ -273,10 +309,22 @@ class Briefer:
                     merged.rows += candidates[j].rows
                     merged.feeds |= candidates[j].feeds
             picked.append(merged)
+            tiers.append(p.tier)
         ordered = picked or candidates
         feed_sets = [frozenset(c.feeds) for c in ordered]
         # With several feeds in the category, a shorter briefing beats one padded by the dominant feed.
         several = len(set().union(*(c.feeds for c in clusters))) > 1
+        if focus and picked:
+            # The editor's order within a level is kept; the levels themselves are ordered and shared out here,
+            # because a model given three levels tends to serve the first and forget the middle one.
+            # The cap per feed counts within a level: a feed that fills the first level must not empty the next.
+            level = [t if 1 <= t <= MAX_TIERS else NO_TIER for t in tiers]
+            rank: list[int] = []
+            for t in sorted(set(level)):
+                group = [i for i in range(len(picked)) if level[i] == t]
+                kept = cap_by_feed([feed_sets[i] for i in group], len(group), self.s.max_per_feed, refill=not several)
+                rank += [group[i] for i in kept]
+            return [picked[rank[i]] for i in by_tier([tiers[j] for j in rank], limit)]
         return [ordered[i] for i in cap_by_feed(feed_sets, limit, self.s.max_per_feed, refill=not several)]
 
     def _source_text(self, row) -> str:

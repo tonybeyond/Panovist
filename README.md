@@ -120,6 +120,11 @@ example `World = Switzerland first, then the other countries`. The instruction i
 and orders the stories of the next briefings. It only has an effect when the category has more stories than the
 briefing keeps (`PANOVIST_MAX_STORIES`); with a priority, twice as many candidate stories are considered.
 
+A priority may name several levels ("Geneva first, then national news, then the other countries"). The model places
+each story it picks in a level; Panovist then orders the briefing by level and shares the places between the levels
+(three levels and eight stories give 3 + 3 + 2), so the first level cannot crowd out the others. The cap per feed
+(`PANOVIST_MAX_PER_FEED`) counts within each level.
+
 ## Verification
 
 With `PANOVIST_SEARXNG_URL` set, every source link of a briefing gets a **Verify** button. Panovist then
