@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}{{ t.title }} {{ day }} · Panovist{% endblock %}
+{% block nav %}
+<form method="post" action="/run">
+  <input type="hidden" name="token" value="{{ csrf }}">
+  <input type="hidden" name="day" value="{{ today }}">
+  <button {% if busy %}disabled{% endif %}>{% if busy %}{{ t.running }}…{% else %}{{ t.run }}{% endif %}</button>
+</form>
+{% endblock %}
+{% block main %}
+<h1>{{ t.title }} <time datetime="{{ day }}">{{ day }}</time></h1>
+{% if not cards %}<p class="notice">{{ t.no_briefing }}</p>{% endif %}
+<div class="cards">
+  {% for c in cards %}
+  <section class="card {{ c.b.status }}">
+    <h2><a href="/d/{{ day }}/{{ c.b.category | urlencode }}">{{ c.b.category }}</a></h2>
+    <p class="meta">
+      {% if c.b.status == "running" %}<span class="badge">{{ t.running }}{% if c.b.step %} · {{ c.b.step }}{% endif %}</span>
+      {% elif c.b.status == "failed" %}<span class="badge bad">{{ t.failed }}</span>
+      {% elif c.b.status == "empty" %}<span class="badge quiet">{{ t.empty }}</span>
+      {% else %}{{ c.n }} {{ t.stories }}{% endif %}
+      · {{ c.b.n_articles }} {{ t.articles }}
+    </p>
+    {% if c.headlines %}
+    <ol>{% for h in c.headlines %}<li>{{ h }}</li>{% endfor %}</ol>
+    {% endif %}
+  </section>
+  {% endfor %}
+</div>
+{% if days | length > 1 %}
+<nav class="days"><h2>{{ t.days }}</h2>
+  {% for d in days %}{% if d != day %}<a href="/d/{{ d }}">{{ d }}</a>{% endif %}{% endfor %}
+</nav>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,18 @@
+services:
+  panovist:
+    build: .
+    image: panovist:0.1.0
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${PANOVIST_PORT:-8080}:8080"
+    volumes:
+      - panovist-data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  panovist-data:

@@ -1,0 +1,42 @@
+{% extends "base.html" %}
+{% block title %}{{ t.verify_title }} · Panovist{% endblock %}
+{% block main %}
+<p class="kicker">{{ t.verify_title }}</p>
+<h1>{% if article %}{% if article_url %}<a href="{{ article_url }}" rel="noopener noreferrer" target="_blank">{{ article.title }}</a>{% else %}{{ article.title }}{% endif %}{% endif %}</h1>
+<p class="meta">
+  {% if article %}{{ article.feed_title }}{% endif %}
+  {% if v.llm_calls %} · {{ v.llm_calls }} {{ t.cost }} · {{ v.tokens_in + v.tokens_out }} {{ t.tokens }}{% endif %}
+</p>
+<p class="disclaimer">{{ t.verify_disclaimer }}</p>
+{% if v.status == "running" %}<p class="notice">{{ t.running }}…</p>{% endif %}
+{% if v.status == "failed" %}<p class="notice bad">{{ t.failed }} : {{ v.error }}</p>{% endif %}
+{% if v.status == "done" and v.degraded %}
+<p class="notice bad">{{ t.verify_degraded }}{% if engines %} ({{ t.verify_engines }} : {{ engines | join(", ") }}){% else %} ({{ t.verify_failed_search }}){% endif %}.</p>
+{% endif %}
+
+{% for c in claims %}
+<section class="claim">
+  <h2><span class="badge {{ c.c.status }}">{{ t["st_" ~ c.c.status] }}</span> {{ c.c.text }}</h2>
+  <p class="meta">{{ c.c.origins_support }} / {{ c.c.origins_contradict }} {{ t.verify_origins }}</p>
+  <blockquote><strong>{{ t.verify_in_article }}.</strong> {{ c.c.quote }}</blockquote>
+  {% for label, items in ((t.verify_supports, c.supports), (t.verify_contradicts, c.contradicts)) %}
+  {% if items %}
+  <h3>{{ label }}</h3>
+  <ul class="evidence">
+    {% for e in items %}
+    <li>
+      {% if e.url %}<a href="{{ e.url }}" rel="noopener noreferrer" target="_blank">{{ e.title or e.url }}</a>{% else %}{{ e.title }}{% endif %}
+      <span class="feed">{{ e.site }}{% if e.published %} · {{ e.published }}{% endif %}</span>
+      {% if e.shared %}<span class="hint">{{ t.verify_same_origin }}</span>{% endif %}
+      {% if not e.fulltext %}<span class="hint">{{ t.verify_snippet }}</span>{% endif %}
+      <blockquote>{{ e.quote }}</blockquote>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% endfor %}
+  {% if not c.supports and not c.contradicts %}<p class="meta">{{ t.verify_none }}</p>{% endif %}
+  {% if c.unrelated %}<p class="meta">{{ c.unrelated }} {{ t.verify_irrelevant }}.</p>{% endif %}
+</section>
+{% endfor %}
+{% endblock %}

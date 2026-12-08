@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="{{ lang }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  {% if refresh %}<meta http-equiv="refresh" content="5">{% endif %}
+  <title>{% block title %}Panovist{% endblock %}</title>
+  <link rel="stylesheet" href="/static/panovist.css">
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="/">Panovist</a>
+    <nav>
+      {% block nav %}{% endblock %}
+      {% if auth %}
+      <form method="post" action="/logout"><input type="hidden" name="token" value="{{ csrf }}"><button class="link">{{ t.logout }}</button></form>
+      {% endif %}
+    </nav>
+  </header>
+  <main>
+    {% if last_error %}<p class="notice bad">{{ t.last_error }} : {{ last_error }}</p>{% endif %}
+    {% block main %}{% endblock %}
+  </main>
+  <footer>{{ t.footer }} · Panovist {{ version }}</footer>
+</body>
+</html>

@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ t.login }} · Panovist{% endblock %}
+{% block main %}
+<form class="login" method="post" action="/login">
+  <h1>{{ t.login }}</h1>
+  {% if error %}<p class="notice bad">{{ error }}</p>{% endif %}
+  <label for="password">{{ t.password }}</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" autofocus required>
+  <button>{{ t.enter }}</button>
+</form>
+{% endblock %}

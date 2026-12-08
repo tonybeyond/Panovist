@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}{{ b.category }} {{ day }} · Panovist{% endblock %}
+{% macro verify_form(src) %}{% if verify_on and src.url %}
+      <form method="post" action="/verify" class="verify">
+        <input type="hidden" name="token" value="{{ csrf }}">
+        <input type="hidden" name="article" value="{{ src.id }}">
+        <button class="small">{{ t.verify }}</button>{% if src.verification %} <a href="/v/{{ src.verification }}">{{ t.verify_view }}</a>{% endif %}
+      </form>{% endif %}{% endmacro %}
+{% block nav %}
+<a href="/d/{{ day }}">{{ t.all }}</a>
+<form method="post" action="/run">
+  <input type="hidden" name="token" value="{{ csrf }}">
+  <input type="hidden" name="day" value="{{ day }}">
+  <input type="hidden" name="category" value="{{ b.category }}">
+  <button {% if busy or day != today %}disabled{% endif %}>{% if busy %}{{ t.running }}…{% else %}{{ t.rerun }}{% endif %}</button>
+</form>
+{% endblock %}
+{% block main %}
+<p class="kicker"><time datetime="{{ day }}">{{ day }}</time></p>
+<h1>{{ b.category }}</h1>
+<p class="meta">
+  {{ b.n_articles }} {{ t.articles }} · {{ b.n_clusters }} {{ t.groups }}
+  {% if b.llm_calls %} · {{ b.llm_calls }} {{ t.cost }} · {{ b.tokens_in + b.tokens_out }} {{ t.tokens }} · {{ b.model }}{% endif %}
+</p>
+{% if b.status == "running" %}<p class="notice">{{ t.running }}{% if b.step %} · {{ b.step }}{% endif %}</p>{% endif %}
+{% if b.status == "failed" %}<p class="notice bad">{{ t.failed }} : {{ b.error }}</p>{% endif %}
+{% if b.status == "empty" %}<p class="notice">{{ t.empty }}</p>{% endif %}
+
+{% for s in stories %}
+<article class="story">
+  <h2><span class="rank">{{ s.rank }}</span>{{ s.headline }}</h2>
+  <p>
+    {% for sentence in s.sentences %}
+    <span class="sentence{% if sentence.flagged %} flagged{% endif %}"{% if sentence.flagged %} title="{{ t.flagged }}"{% endif %}>{{ sentence.text }}</span>{% for n in sentence.refs %}<sup><a href="#s{{ s.rank }}-{{ n }}">{{ n }}</a></sup>{% endfor %}
+    {% endfor %}
+  </p>
+  {% if s.why %}<p class="why"><strong>{{ t.why }}.</strong> {{ s.why }}</p>{% endif %}
+  <ol class="sources" aria-label="{{ t.sources }}">
+    {% for src in s.cited %}
+    <li id="s{{ s.rank }}-{{ src.n }}">
+      {% if src.url %}<a href="{{ src.url }}" rel="noopener noreferrer" target="_blank">{{ src.title }}</a>{% else %}{{ src.title }}{% endif %}
+      <span class="feed">{{ src.feed }}</span>
+      {{ verify_form(src) }}
+    </li>
+    {% endfor %}
+  </ol>
+  {% if s.others %}
+  <details><summary>{{ t.more }} ({{ s.others | length }})</summary>
+    <ul class="others">
+      {% for src in s.others %}
+      <li>{% if src.url %}<a href="{{ src.url }}" rel="noopener noreferrer" target="_blank">{{ src.title }}</a>{% else %}{{ src.title }}{% endif %} <span class="feed">{{ src.feed }}</span> {{ verify_form(src) }}</li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% endif %}
+</article>
+{% endfor %}
+{% endblock %}

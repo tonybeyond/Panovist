@@ -1,0 +1,275 @@
+"""SQLite storage. One file, no migrations framework: the schema is created on open."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import threading
+import time
+from pathlib import Path
+
+import numpy as np
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS articles (
+    id TEXT PRIMARY KEY,
+    category TEXT NOT NULL,
+    feed_id TEXT NOT NULL,
+    feed_title TEXT NOT NULL,
+    title TEXT NOT NULL,
+    url TEXT NOT NULL,
+    published INTEGER NOT NULL,
+    crawled INTEGER NOT NULL,
+    content TEXT NOT NULL,
+    fulltext TEXT,
+    embedding BLOB,
+    first_day TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS articles_day ON articles (first_day, category);
+
+CREATE TABLE IF NOT EXISTS briefings (
+    id INTEGER PRIMARY KEY,
+    day TEXT NOT NULL,
+    category TEXT NOT NULL,
+    status TEXT NOT NULL,            -- running | done | empty | failed
+    step TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    started_at INTEGER NOT NULL,
+    finished_at INTEGER,
+    n_articles INTEGER NOT NULL DEFAULT 0,
+    n_clusters INTEGER NOT NULL DEFAULT 0,
+    llm_calls INTEGER NOT NULL DEFAULT 0,
+    tokens_in INTEGER NOT NULL DEFAULT 0,
+    tokens_out INTEGER NOT NULL DEFAULT 0,
+    model TEXT NOT NULL DEFAULT '',
+    UNIQUE (day, category)
+);
+
+CREATE TABLE IF NOT EXISTS stories (
+    id INTEGER PRIMARY KEY,
+    briefing_id INTEGER NOT NULL REFERENCES briefings (id) ON DELETE CASCADE,
+    rank INTEGER NOT NULL,
+    headline TEXT NOT NULL,
+    why TEXT NOT NULL,
+    sentences TEXT NOT NULL,         -- JSON [{text, sources: [article_id], flagged}]
+    article_ids TEXT NOT NULL        -- JSON, every article of the cluster
+);
+
+CREATE TABLE IF NOT EXISTS verifications (
+    id INTEGER PRIMARY KEY,
+    article_id TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    status TEXT NOT NULL,            -- running | done | failed
+    error TEXT NOT NULL DEFAULT '',
+    degraded INTEGER NOT NULL DEFAULT 0,
+    engines_down TEXT NOT NULL DEFAULT '[]',   -- JSON list of engine names
+    llm_calls INTEGER NOT NULL DEFAULT 0,
+    tokens_in INTEGER NOT NULL DEFAULT 0,
+    tokens_out INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS verifications_article ON verifications (article_id, id);
+
+CREATE TABLE IF NOT EXISTS claims (
+    id INTEGER PRIMARY KEY,
+    verification_id INTEGER NOT NULL REFERENCES verifications (id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    quote TEXT NOT NULL,             -- verbatim passage of the article
+    status TEXT NOT NULL,            -- corroborated | single_source | contested | unverified
+    origins_support INTEGER NOT NULL DEFAULT 0,
+    origins_contradict INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS evidence (
+    id INTEGER PRIMARY KEY,
+    claim_id INTEGER NOT NULL REFERENCES claims (id) ON DELETE CASCADE,
+    url TEXT NOT NULL,
+    title TEXT NOT NULL,
+    site TEXT NOT NULL,
+    stance TEXT NOT NULL,            -- supports | contradicts | unrelated
+    quote TEXT NOT NULL,             -- verbatim passage of the evidence text
+    origin_group INTEGER NOT NULL DEFAULT 0,
+    fulltext INTEGER NOT NULL DEFAULT 0,
+    published TEXT
+);
+"""
+
+
+class Database:
+    def __init__(self, path: Path):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(path, check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        with self._lock:
+            self._conn.execute("PRAGMA journal_mode=WAL")
+            self._conn.execute("PRAGMA foreign_keys=ON")
+            self._conn.executescript(SCHEMA)
+            # A run interrupted by a restart must not stay "running" forever.
+            self._conn.execute(
+                "UPDATE briefings SET status='failed', error='interrupted by a restart' WHERE status='running'"
+            )
+            self._conn.execute(
+                "UPDATE verifications SET status='failed', error='interrupted by a restart' WHERE status='running'"
+            )
+            self._conn.commit()
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    def _q(self, sql: str, args: tuple = ()) -> list[sqlite3.Row]:
+        with self._lock:
+            return self._conn.execute(sql, args).fetchall()
+
+    def _x(self, sql: str, args: tuple = ()) -> int:
+        with self._lock:
+            cur = self._conn.execute(sql, args)
+            self._conn.commit()
+            return cur.lastrowid or 0
+
+    # --- articles -----------------------------------------------------
+
+    def known_before(self, ids: list[str], day: str) -> set[str]:
+        """Ids already attached to an earlier day (FreshRSS returns modified articles again)."""
+        out: set[str] = set()
+        for i in range(0, len(ids), 500):
+            chunk = ids[i : i + 500]
+            marks = ",".join("?" * len(chunk))
+            rows = self._q(f"SELECT id FROM articles WHERE first_day < ? AND id IN ({marks})", (day, *chunk))
+            out.update(r["id"] for r in rows)
+        return out
+
+    def upsert_article(self, a, day: str) -> None:
+        self._x(
+            """INSERT INTO articles (id, category, feed_id, feed_title, title, url, published, crawled, content, first_day)
+               VALUES (?,?,?,?,?,?,?,?,?,?)
+               ON CONFLICT (id) DO UPDATE SET title=excluded.title, content=excluded.content, url=excluded.url""",
+            (a.id, a.category, a.feed_id, a.feed_title, a.title, a.url, a.published, a.crawled, a.content, day),
+        )
+
+    def day_articles(self, day: str, category: str) -> list[sqlite3.Row]:
+        return self._q(
+            "SELECT * FROM articles WHERE first_day=? AND category=? ORDER BY crawled, id", (day, category)
+        )
+
+    def articles_by_id(self, ids: list[str]) -> dict[str, sqlite3.Row]:
+        if not ids:
+            return {}
+        marks = ",".join("?" * len(ids))
+        return {r["id"]: r for r in self._q(f"SELECT * FROM articles WHERE id IN ({marks})", tuple(ids))}
+
+    def set_embedding(self, article_id: str, vector: np.ndarray) -> None:
+        self._x("UPDATE articles SET embedding=? WHERE id=?", (vector.astype(np.float32).tobytes(), article_id))
+
+    def set_fulltext(self, article_id: str, text: str) -> None:
+        self._x("UPDATE articles SET fulltext=? WHERE id=?", (text, article_id))
+
+    # --- briefings ----------------------------------------------------
+
+    def start_briefing(self, day: str, category: str, model: str) -> int:
+        """Create or reset the (day, category) briefing and return its id."""
+        with self._lock:
+            row = self._q("SELECT id FROM briefings WHERE day=? AND category=?", (day, category))
+            now = int(time.time())
+            if row:
+                bid = row[0]["id"]
+                self._x("DELETE FROM stories WHERE briefing_id=?", (bid,))
+                self._x(
+                    """UPDATE briefings SET status='running', step='', error='', started_at=?, finished_at=NULL,
+                       n_articles=0, n_clusters=0, llm_calls=0, tokens_in=0, tokens_out=0, model=? WHERE id=?""",
+                    (now, model, bid),
+                )
+                return bid
+            return self._x(
+                "INSERT INTO briefings (day, category, status, started_at, model) VALUES (?,?, 'running', ?, ?)",
+                (day, category, now, model),
+            )
+
+    def update_briefing(self, bid: int, **fields) -> None:
+        if not fields:
+            return
+        cols = ", ".join(f"{k}=?" for k in fields)
+        self._x(f"UPDATE briefings SET {cols} WHERE id=?", (*fields.values(), bid))
+
+    def finish_briefing(self, bid: int, status: str, error: str = "") -> None:
+        self.update_briefing(bid, status=status, error=error[:2000], step="", finished_at=int(time.time()))
+
+    def add_story(self, bid: int, rank: int, headline: str, why: str, sentences: list, article_ids: list) -> None:
+        self._x(
+            "INSERT INTO stories (briefing_id, rank, headline, why, sentences, article_ids) VALUES (?,?,?,?,?,?)",
+            (bid, rank, headline, why, json.dumps(sentences, ensure_ascii=False), json.dumps(article_ids)),
+        )
+
+    def briefing(self, day: str, category: str) -> sqlite3.Row | None:
+        rows = self._q("SELECT * FROM briefings WHERE day=? AND category=?", (day, category))
+        return rows[0] if rows else None
+
+    def briefings_for(self, day: str) -> list[sqlite3.Row]:
+        return self._q("SELECT * FROM briefings WHERE day=? ORDER BY category COLLATE NOCASE", (day,))
+
+    def stories(self, bid: int) -> list[sqlite3.Row]:
+        return self._q("SELECT * FROM stories WHERE briefing_id=? ORDER BY rank", (bid,))
+
+    def days(self, limit: int = 60) -> list[str]:
+        return [r["day"] for r in self._q("SELECT DISTINCT day FROM briefings ORDER BY day DESC LIMIT ?", (limit,))]
+
+    def any_running(self) -> bool:
+        return bool(self._q("SELECT 1 FROM briefings WHERE status='running' LIMIT 1"))
+
+    # --- verifications ------------------------------------------------
+
+    def start_verification(self, article_id: str) -> int:
+        return self._x(
+            "INSERT INTO verifications (article_id, created, status) VALUES (?,?, 'running')",
+            (article_id, int(time.time())),
+        )
+
+    def update_verification(self, vid: int, **fields) -> None:
+        if fields:
+            cols = ", ".join(f"{k}=?" for k in fields)
+            self._x(f"UPDATE verifications SET {cols} WHERE id=?", (*fields.values(), vid))
+
+    def finish_verification(self, vid: int, status: str, error: str = "", **fields) -> None:
+        self.update_verification(vid, status=status, error=error[:2000], **fields)
+
+    def add_claim(
+        self, vid: int, position: int, text: str, quote: str, status: str, support: int, contradict: int
+    ) -> int:
+        return self._x(
+            """INSERT INTO claims (verification_id, position, text, quote, status, origins_support, origins_contradict)
+               VALUES (?,?,?,?,?,?,?)""",
+            (vid, position, text, quote, status, support, contradict),
+        )
+
+    def add_evidence(self, claim_id: int, e: dict) -> None:
+        self._x(
+            """INSERT INTO evidence (claim_id, url, title, site, stance, quote, origin_group, fulltext, published)
+               VALUES (?,?,?,?,?,?,?,?,?)""",
+            (
+                claim_id, e["url"], e["title"], e["site"], e["stance"], e["quote"],
+                e["origin_group"], int(e["fulltext"]), e["published"],
+            ),
+        )
+
+    def verification(self, vid: int) -> sqlite3.Row | None:
+        rows = self._q("SELECT * FROM verifications WHERE id=?", (vid,))
+        return rows[0] if rows else None
+
+    def latest_verification(self, article_id: str) -> sqlite3.Row | None:
+        rows = self._q("SELECT * FROM verifications WHERE article_id=? ORDER BY id DESC LIMIT 1", (article_id,))
+        return rows[0] if rows else None
+
+    def running_verification(self) -> sqlite3.Row | None:
+        rows = self._q("SELECT * FROM verifications WHERE status='running' ORDER BY id LIMIT 1")
+        return rows[0] if rows else None
+
+    def claims(self, vid: int) -> list[sqlite3.Row]:
+        return self._q("SELECT * FROM claims WHERE verification_id=? ORDER BY position", (vid,))
+
+    def evidence(self, claim_id: int) -> list[sqlite3.Row]:
+        return self._q("SELECT * FROM evidence WHERE claim_id=? ORDER BY id", (claim_id,))
+
+
+def blob_to_vector(blob: bytes) -> np.ndarray:
+    return np.frombuffer(blob, dtype=np.float32)

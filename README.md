@@ -1,0 +1,134 @@
+# Panovist
+
+A self-hosted daily briefing for your [FreshRSS](https://freshrss.org) feeds.
+
+Every morning Panovist reads the articles FreshRSS received in the last 24 hours, groups the ones about
+the same event, and writes one short briefing per FreshRSS category with the model of your choice. Every
+sentence links to the articles it came from. FreshRSS stays your reader; Panovist only reads from it.
+
+Status: early (0.1). Single user. The daily briefing and the on-demand verification of one article work;
+coverage analysis and deep-research hand-off are planned, not built.
+
+## What it does
+
+1. Fetches the day's articles per category through the FreshRSS Google Reader API.
+2. Drops duplicates and groups articles about the same event with embeddings.
+3. Asks the model to shortlist the stories that matter and to merge the ones it recognises as the same event,
+   then caps how many stories one feed can contribute so a prolific feed cannot fill the briefing.
+4. Fetches the full text of the shortlisted articles when the feed only carries an excerpt.
+5. Writes each story from the supplied articles only, then checks the result in code:
+   a sentence that cites no supplied article is dropped, and a sentence containing a figure that is
+   absent from the article it cites is highlighted.
+6. Optionally, on demand: **Verify** an article to see what other, independent sources say about its main
+   claims (see [Verification](#verification)).
+
+## What it does not do
+
+- It does not tell you whether a story is true. The summaries are machine-written and can be wrong;
+  the links are there so you can check.
+- It does not bypass paywalls. Excerpt-only articles are summarised from the excerpt.
+- It does not publish anything. It is a personal tool: do not republish the briefings.
+
+## Requirements
+
+- FreshRSS with **Allow API access** enabled (Administration → Authentication) and an **API password**
+  set in your profile.
+- A chat model and an embedding model behind either the Ollama API or any OpenAI-compatible endpoint.
+  With Ollama cloud models or a hosted provider, the article text leaves your network.
+- Docker, or Python 3.12+.
+
+## Run with Docker Compose
+
+```bash
+cp .env.example .env    # then fill it in
+docker compose up -d --build
+```
+
+Open `http://<host>:8080`, sign in with `PANOVIST_PASSWORD`, and press **Generate now** for a first
+briefing. After that it runs every day at `PANOVIST_SCHEDULE_HOUR`.
+
+The same `compose.yaml` works as a Komodo stack pointed at this repository.
+
+## Run without Docker
+
+```bash
+uv sync
+set -a; . ./.env; set +a
+uv run panovist serve --port 8080
+```
+
+`uv run panovist run` builds today's briefings from the command line, and
+`uv run panovist categories` lists the categories that would get one.
+
+## Configuration
+
+Everything is set with environment variables; see [.env.example](.env.example). Every secret also
+accepts a `*_FILE` variant holding the path of a file that contains the value.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PANOVIST_FRESHRSS_URL`, `_USER`, `_API_PASSWORD` | | FreshRSS address and API credentials |
+| `PANOVIST_LLM_API` | `ollama` | `ollama` or `openai` |
+| `PANOVIST_LLM_URL` | `http://localhost:11434` | Base URL (include `/v1` for OpenAI-compatible servers) |
+| `PANOVIST_LLM_MODEL` | | Chat model |
+| `PANOVIST_EMBED_MODEL` | `nomic-embed-text-v2-moe` | Embedding model |
+| `PANOVIST_PASSWORD` | | Login password for the web UI |
+| `PANOVIST_AUTH` | `password` | `none` disables the login; only behind your own access control |
+| `PANOVIST_LANGUAGE` | `fr` | Language of the briefings and of the UI (`fr`, `en`) |
+| `PANOVIST_SCHEDULE_HOUR`, `PANOVIST_TIMEZONE` | `6`, `Europe/Zurich` | When the daily run starts |
+| `PANOVIST_EXCLUDE_CATEGORIES` | | Comma-separated categories to skip |
+| `PANOVIST_MAX_STORIES` | `8` | Stories per briefing |
+| `PANOVIST_MAX_PER_FEED` | `3` | Most single-feed stories one feed may contribute to a briefing; `0` = no cap |
+| `PANOVIST_CLUSTER_THRESHOLD` | `0.82` | Cosine similarity above which two articles are the same story |
+| `PANOVIST_FETCH_FULLTEXT` | `true` | Fetch the page of shortlisted excerpt-only articles |
+| `PANOVIST_SEARXNG_URL` | | Base URL of a [SearXNG](https://docs.searxng.org) instance with the JSON format enabled; empty hides verification |
+| `PANOVIST_SEARX_MIN_INTERVAL` | `3.0` | Minimum seconds between two searches |
+| `PANOVIST_VERIFY_MAX_CLAIMS` | `5` | Claims checked per article |
+| `PANOVIST_VERIFY_RESULTS` | `4` | Search results examined per claim |
+| `PANOVIST_DATA_DIR` | `./data` | SQLite database and session key |
+
+The clustering threshold depends on the embedding model and on your feeds. Lower it if the same event
+shows up as several stories, raise it if unrelated articles are grouped.
+
+## Verification
+
+With `PANOVIST_SEARXNG_URL` set, every source link of a briefing gets a **Verify** button. Panovist then
+extracts the article's main checkable claims (each tied to a passage that is checked to exist in the article),
+searches for them through SearXNG, reads what it finds, and shows for each claim what other sources say, with
+verbatim quotes and links. A claim is *corroborated* when at least two independent origins support it and none
+contradicts it, *single source* when one does, *contested* when at least one source contradicts it, and
+*unverified* when nothing relevant was found. Sources on the article's own site are ignored, and copies of the
+same text (agency wire copy) count as one origin. Quotes the model returns are checked against the text they
+are attributed to; a stance with an invented quote is discarded.
+
+Limits:
+
+- The search engines decide what is found. A different query or engine can give a different picture.
+- No corroboration is not a refutation: a claim may be true and simply absent from the sources that were found.
+- The result is never a verdict on the article, and there is no global score. It shows provenance and evidence.
+- When an engine did not answer or a claim returned nothing, the page says that the search coverage was incomplete.
+- Passages of the article are sent to SearXNG as search queries (and on to the engines it uses) and
+  to the model, together with the text of the pages found. One verification runs at a time.
+
+## Security notes
+
+- The web UI has a login by default and is meant for a private network. Put it behind TLS if it is
+  reachable from anywhere else.
+- Panovist fetches URLs found in feeds. It refuses non-public addresses on every redirect hop, honours
+  `robots.txt`, and limits itself to one request per second per site. It connects to the address it
+  checked, so a DNS answer that changes afterwards cannot redirect the request, and it ignores proxy
+  settings from the environment. Egress rules are still worth having if the host can reach sensitive services.
+- Signing out invalidates every session cookie issued before; sessions last 7 days.
+- Feed content is untrusted text given to a model. The model has no tools, its output is validated
+  against a schema, and pages render it as escaped text with no remote resources.
+
+## Development
+
+```bash
+uv sync
+uv run pytest
+```
+
+## License
+
+MIT. Panovist talks to FreshRSS over its HTTP API and contains no FreshRSS code.
