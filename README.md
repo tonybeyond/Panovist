@@ -90,6 +90,13 @@ panovist: briefing 2026-12-09 / News: done in 103 s, 9 LLM calls, model example:
 panovist: run for 2026-12-09 finished in 248 s: 1 done, 1 empty
 ```
 
+### Watching the scheduled runs
+
+`GET /health/briefings` needs no login and is meant for a monitoring probe. It answers 200 with
+`{"status": "ok"}` when the latest scheduled run started and left no failed briefing, and 503 with `late` (the run
+did not start within 20 minutes of its slot) or `failed`. It gives counts and times only, never category names or
+error texts. `/health` stays a plain liveness check, used by the container's own health check.
+
 ## Run without Docker
 
 ```bash
@@ -235,6 +242,7 @@ uvx ruff check src tests
 
 On every push, GitHub Actions runs the lint, `shellcheck` on `scripts/`, the tests, then builds the Docker image
 and renders the pages inside it.
+Dependabot opens one grouped pull request a week for the Python packages, the actions and the base image.
 
 ## License
 

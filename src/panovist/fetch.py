@@ -12,6 +12,7 @@ from __future__ import annotations
 import ipaddress
 import socket
 import time
+import warnings
 from urllib import robotparser
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
@@ -147,7 +148,10 @@ class Fetcher:
 
     def article_text(self, url: str) -> str:
         """Main text of the page, or '' when it cannot or must not be fetched."""
-        import trafilatura
+        with warnings.catch_warnings():
+            # trafilatura loads urllib3, which warns that SOCKS proxies need PySocks; nothing here uses one
+            warnings.filterwarnings("ignore", message="SOCKS support in urllib3")
+            import trafilatura
 
         try:
             if not self._allowed(url):

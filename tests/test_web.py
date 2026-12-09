@@ -267,3 +267,58 @@ def test_a_missing_or_odd_commit_is_left_out(tmp_path, commit):
     c = TestClient(create_app(settings))
     assert "Panovist 0.1.0</footer>" in c.get("/d/2026-01-01").text
     assert c.get("/health").json()["commit"] == ""
+
+
+def test_last_slot_and_schedule_state():
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    from panovist.web import last_slot, schedule_state
+
+    tz = ZoneInfo("Europe/Zurich")
+    at = lambda d, h, m=0: datetime(2026, 12, d, h, m, tzinfo=tz)  # noqa: E731
+    assert last_slot(at(9, 5, 59), [6, 18]) == at(8, 18)  # before the first slot: yesterday's last one
+    assert last_slot(at(9, 6), [6, 18]) == at(9, 6)
+    assert last_slot(at(9, 17, 59), [6, 18]) == at(9, 6)
+    assert last_slot(at(9, 23, 30), [6, 18]) == at(9, 18)
+    assert last_slot(at(1, 3), [6]) == datetime(2026, 11, 30, 6, tzinfo=tz)
+
+    slot = at(9, 18)
+    ts = lambda d, h, m=0: int(at(d, h, m).timestamp())  # noqa: E731
+    assert schedule_state(at(9, 18, 20), slot, ts(9, 6), 0) == "ok"  # still awaited at the limit
+    assert schedule_state(at(9, 18, 21), slot, ts(9, 6), 0) == "late"
+    assert schedule_state(at(9, 18, 21), slot, None, 0) == "late"
+    assert schedule_state(at(9, 18, 1), slot, ts(9, 6), 3) == "ok"  # the morning's failures are about to be rewritten
+    assert schedule_state(at(9, 18, 21), slot, ts(9, 17, 59), 0) == "late"  # a refresh before the slot does not serve it
+    assert schedule_state(at(9, 18, 30), slot, ts(9, 18), 0) == "ok"
+    assert schedule_state(at(9, 18, 30), slot, ts(9, 18, 1), 1) == "failed"
+
+
+def test_briefings_probe(tmp_path):
+    settings = make_settings(tmp_path)  # scheduler off, as in every test
+    assert TestClient(create_app(settings)).get("/health/briefings").json() == {"status": "off"}
+
+    on = make_settings(tmp_path / "on", schedule_hour="0")
+    on = on.model_copy(update={"scheduler": True})
+    (tmp_path / "on").mkdir(exist_ok=True)
+    c = TestClient(create_app(on))  # not entered: the scheduler task does not start
+    r = c.get("/health/briefings")  # no login needed; nothing has ever run
+    body = r.json()
+    assert body["last_started"] is None and body["briefings"] == 0 and body["failed"] == 0
+    assert (r.status_code, body["status"]) in ((503, "late"), (200, "ok"))  # ok only in the 20 minutes after midnight
+
+    db = Database(on.db_path)
+    from datetime import datetime
+    from zoneinfo import ZoneInfo
+
+    day = datetime.now(ZoneInfo(on.timezone)).date().isoformat()
+    bid = db.start_briefing(day, "News", "m")
+    db.finish_briefing(bid, "done")
+    r = c.get("/health/briefings")
+    assert r.status_code == 200 and r.json()["status"] == "ok" and r.json()["briefings"] == 1
+    bid = db.start_briefing(day, "Tech", "m")
+    db.finish_briefing(bid, "failed", "boom")
+    r = c.get("/health/briefings")
+    assert r.status_code == 503 and r.json()["status"] == "failed" and r.json()["failed"] == 1
+    assert "boom" not in r.text and "Tech" not in r.text  # no detail without a login
+    db.close()

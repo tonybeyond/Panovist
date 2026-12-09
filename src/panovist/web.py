@@ -12,13 +12,13 @@ import threading
 import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
@@ -39,6 +39,7 @@ log = logging.getLogger("panovist")
 HERE = Path(__file__).parent
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 RETRY_AFTER = 30 * 60
+LATE_AFTER = 20 * 60  # seconds after a slot before a run that has not started counts as late
 
 
 def run_due(now: datetime, hours: list[int], last_started: int | None) -> bool:
@@ -441,6 +442,27 @@ def human_duration(seconds: int) -> str:
     return f"{seconds // 3600}\u00a0h {seconds % 3600 // 60:02d}\u00a0min"
 
 
+def last_slot(now: datetime, hours: list[int]) -> datetime:
+    """The latest scheduled slot already reached: today's, or the last one of yesterday before the first of today."""
+    reached = [h for h in hours if h <= now.hour]
+    day = now if reached else now - timedelta(days=1)
+    return day.replace(hour=max(reached or hours), minute=0, second=0, microsecond=0)
+
+
+def schedule_state(now: datetime, slot: datetime, last_started: int | None, failed: int) -> str:
+    """How the scheduled runs are doing, for a probe: ``ok``, ``late`` or ``failed``.
+
+    ``slot`` is the latest slot reached, ``last_started`` when the briefings of that slot's day were last started
+    (None if never), ``failed`` how many of them failed. ``late``: the slot is more than LATE_AFTER old and nothing
+    has started since. Until then the run is simply awaited, and what the previous run left still counts.
+    """
+    if last_started is None or last_started < slot.timestamp():
+        if (now - slot).total_seconds() > LATE_AFTER:
+            return "late"
+        return "ok"
+    return "failed" if failed else "ok"
+
+
 def tally(statuses: list[str]) -> str:
     """``["done", "empty", "done"]`` → ``"2 done, 1 empty"``, most frequent first; ``"nothing"`` when empty."""
     counts: dict[str, int] = {}
@@ -685,6 +707,26 @@ def create_app(
     @app.get("/health")
     def health():
         return {"status": "ok", "version": __version__, "commit": commit}
+
+    @app.get("/health/briefings")
+    def health_briefings():
+        """For a probe: 503 when the latest scheduled run did not start or left a failed briefing. No login."""
+        if not settings.scheduler:
+            return {"status": "off"}
+        now = datetime.now(tz)
+        slot = last_slot(now, settings.schedule_hours)
+        rows = db.briefings_for(slot.date().isoformat())
+        started = max((b["started_at"] for b in rows), default=None)
+        failed = sum(b["status"] == "failed" for b in rows)
+        status = schedule_state(now, slot, started, failed)
+        body = {
+            "status": status,
+            "slot": slot.isoformat(timespec="minutes"),
+            "last_started": datetime.fromtimestamp(started, tz).isoformat(timespec="minutes") if started else None,
+            "briefings": len(rows),
+            "failed": int(failed),
+        }
+        return JSONResponse(body, status_code=200 if status == "ok" else 503)
 
     @app.get("/login", response_class=HTMLResponse)
     def login_form(request: Request):
