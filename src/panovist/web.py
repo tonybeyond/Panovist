@@ -441,6 +441,14 @@ def human_duration(seconds: int) -> str:
     return f"{seconds // 3600}\u00a0h {seconds % 3600 // 60:02d}\u00a0min"
 
 
+def tally(statuses: list[str]) -> str:
+    """``["done", "empty", "done"]`` → ``"2 done, 1 empty"``, most frequent first; ``"nothing"`` when empty."""
+    counts: dict[str, int] = {}
+    for status in statuses:
+        counts[status] = counts.get(status, 0) + 1
+    return ", ".join(f"{n} {status}" for status, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))) or "nothing"
+
+
 def counted(n: int, key: str, text: dict, language: str) -> str:
     """A number with its noun, singular or plural: French counts 0 and 1 as singular, English only 1."""
     single = n == 1 or (language == "fr" and n == 0)
@@ -591,9 +599,12 @@ def create_app(
             return
         try:
             state["last_attempt"] = time.time()
+            began = time.monotonic()
             briefer = build(settings, db)
-            for category in categories or briefer.categories():
-                briefer.run(day, category)
+            todo = categories or briefer.categories()
+            log.info("run for %s started: %s", day, ", ".join(todo) or "no category")
+            statuses = [briefer.run(day, category) for category in todo]
+            log.info("run for %s finished in %.0f s: %s", day, time.monotonic() - began, tally(statuses))
             state["last_error"] = ""
         except Exception as exc:
             log.exception("run for %s failed", day)
@@ -608,6 +619,7 @@ def create_app(
                 started = [b["started_at"] for b in db.briefings_for(now.date().isoformat())]
                 due = run_due(now, settings.schedule_hours, max(started) if started else None)
                 if due and not run_lock.locked() and time.time() - state["last_attempt"] > RETRY_AFTER:
+                    log.info("scheduled run due at %s", now.strftime("%H:%M"))
                     await asyncio.to_thread(run_day, now.date().isoformat())
             except Exception:
                 log.exception("scheduler tick failed")
@@ -616,6 +628,10 @@ def create_app(
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         task = asyncio.create_task(scheduler()) if settings.scheduler else None
+        if task:
+            log.info("scheduler on: runs at %s h (%s)", ", ".join(map(str, settings.schedule_hours)), settings.timezone)
+        else:
+            log.info("scheduler off")
         yield
         if task:
             task.cancel()

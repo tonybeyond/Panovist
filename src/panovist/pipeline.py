@@ -197,6 +197,7 @@ class Briefer:
         """
         bid = self.db.start_briefing(day, category, self.llm.model, variant)
         before = (self.llm.calls, self.llm.tokens_in, self.llm.tokens_out)
+        began = time.monotonic()
         try:
             status = self._run(bid, day, category, now or int(time.time()), fetch=not variant)
             self.db.finish_briefing(bid, status)
@@ -209,6 +210,11 @@ class Briefer:
             llm_calls=self.llm.calls - before[0],
             tokens_in=self.llm.tokens_in - before[1],
             tokens_out=self.llm.tokens_out - before[2],
+        )
+        log.info(
+            "briefing %s / %s%s: %s in %.0f s, %d LLM calls, model %s",
+            day, category, f" ({variant})" if variant else "", status, time.monotonic() - began,
+            self.llm.calls - before[0], self.llm.model,
         )
         return status
 

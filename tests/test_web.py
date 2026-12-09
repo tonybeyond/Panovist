@@ -220,3 +220,33 @@ def test_counted_agrees_in_number():
     assert counted(1, "categories", en, "en") == "1 category"
     assert counted(0, "stories", en, "en") == "0 stories"
     assert counted(3, "groups", en, "en") == "3 groups"
+
+
+def test_tally_counts_statuses():
+    from panovist.web import tally
+
+    assert tally(["done", "empty", "done", "failed"]) == "2 done, 1 empty, 1 failed"
+    assert tally([]) == "nothing"
+
+
+def test_check_renders_the_pages_without_the_password(tmp_path, capsys):
+    from panovist import cli
+
+    settings = make_settings(tmp_path)
+    seed(settings)
+    assert settings.auth == "password"
+    assert cli.check(settings) == 0
+    out = capsys.readouterr().out
+    assert "ok   200 /health" in out and "ok   200 /\n" in out and "FAIL" not in out
+    assert re.search(r"ok   200 /d/\d{4}-\d\d-\d\d/", out)  # the briefing linked from the day page was rendered too
+    assert "schedule: 6 h" in out
+
+
+def test_check_fails_when_a_page_breaks(tmp_path, capsys, monkeypatch):
+    from panovist import cli, web
+
+    settings = make_settings(tmp_path)
+    seed(settings)
+    monkeypatch.setattr(web, "counted", lambda *a, **k: 1 / 0)
+    assert cli.check(settings) == 1
+    assert "FAIL 500 /" in capsys.readouterr().out

@@ -51,6 +51,34 @@ briefing. After that it runs every day at `PANOVIST_SCHEDULE_HOUR`.
 
 The same `compose.yaml` works as a Komodo stack pointed at this repository.
 
+### Updating a deployment
+
+When the stack directory is a git clone of this repository, one script does the update:
+
+```sh
+scripts/deploy.sh
+```
+
+It asks GitHub whether the tests passed for the commit it is about to deploy and stops if they did not
+(`--skip-ci` skips the question). Then it pulls, rebuilds, restarts, waits for the container to be healthy and runs
+`panovist check` inside it. It needs git, docker compose, curl and python3 on the host. If the container does not
+come back healthy or a page fails, it prints the command that goes back to the previous commit.
+
+`panovist check` renders the home page and the briefings it links to, in-process: no password, no network, nothing
+written. It exits 1 when a page does not render.
+
+### Logs
+
+`docker compose logs panovist` shows one line per briefing and two per run:
+
+```
+panovist: scheduler on: runs at 6, 18 h (Europe/Zurich)
+panovist: scheduled run due at 06:00
+panovist: run for 2026-12-09 started: News, Tech
+panovist: briefing 2026-12-09 / News: done in 103 s, 9 LLM calls, model example:cloud
+panovist: run for 2026-12-09 finished in 248 s: 1 done, 1 empty
+```
+
 ## Run without Docker
 
 ```bash
