@@ -207,3 +207,16 @@ def test_the_day_page_names_every_slot(tmp_path):
         body = c.get("/", follow_redirects=True).text
     assert "6:00 and 18:00" in body or "6 h et 18 h" in body
     assert "{hours}" not in body and "{hour}" not in body
+
+
+def test_counted_agrees_in_number():
+    from panovist.web import TEXT, counted
+
+    fr, en = TEXT["fr"], TEXT["en"]
+    assert counted(1, "stories", fr, "fr") == "1 sujet"
+    assert counted(0, "articles", fr, "fr") == "0 article"
+    assert counted(2, "read_articles", fr, "fr") == "2 articles lus"
+    assert counted(1, "read_articles", fr, "fr") == "1 article lu"
+    assert counted(1, "categories", en, "en") == "1 category"
+    assert counted(0, "stories", en, "en") == "0 stories"
+    assert counted(3, "groups", en, "en") == "3 groups"

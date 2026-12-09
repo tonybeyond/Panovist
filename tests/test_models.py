@@ -522,7 +522,7 @@ def test_comparison_page_shows_both_models_side_by_side(env):
     assert ">m</h2>" in body and ">beta</h2>" in body
     assert body.index(">m</h2>") < body.index(">beta</h2>")
     assert "Headline of beta" in body and "A sentence." in body and "Second opinion." in body
-    assert "1 stories" in body and "3 model calls" in body and "150 tokens" in body
+    assert "1 story" in body and "3 model calls" in body and "150 tokens" in body
     assert "1 flagged sentences" in body and "0 flagged sentences" in body
     assert "each model chooses its own stories" in body
     assert 'href="/d/2026-01-01/News"' in body  # back to the briefing

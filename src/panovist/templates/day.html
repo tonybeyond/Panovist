@@ -25,7 +25,7 @@
   <h1><time datetime="{{ day }}">{{ day | longdate }}</time></h1>
   {% if cards %}
   <p class="lede">
-    {{ totals.stories }} {{ t.stories }} · {{ cards | length }} {{ t.categories }} · {{ totals.articles }} {{ t.read_articles }}{% if totals.updated %} · {{ t.updated }} {{ totals.updated | clock }}{% endif %}
+    {{ totals.stories | count("stories") }} · {{ cards | length | count("categories") }} · {{ totals.articles | count("read_articles") }}{% if totals.updated %} · {{ t.updated }} {{ totals.updated | clock }}{% endif %}
   </p>
   {% endif %}
   <nav class="daynav" aria-label="{{ t.days }}">
@@ -44,7 +44,7 @@
       <h2><a href="{{ link }}">{{ c.b.category }}</a></h2>
       {% if c.b.status == "running" %}<span class="pill busy">{{ t.running }}{% if c.b.step %} · {{ c.b.step }}{% endif %}</span>
       {% elif c.b.status == "failed" %}<span class="pill bad">{{ t.failed }}</span>
-      {% else %}<span class="count">{{ c.n }} {{ t.stories }} · {{ c.b.n_articles }} {{ t.articles }}</span>{% endif %}
+      {% else %}<span class="count">{{ c.n | count("stories") }} · {{ c.b.n_articles | count("articles") }}</span>{% endif %}
     </header>
     {% if c.headlines %}
     <ol>{% for h in c.headlines %}<li><a href="{{ link }}#story-{{ loop.index }}">{{ h }}</a></li>{% endfor %}</ol>

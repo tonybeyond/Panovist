@@ -91,7 +91,9 @@ TEXT = {
         "older": "Jour précédent",
         "latest": "Aujourd'hui",
         "categories": "catégories",
+        "categories_one": "catégorie",
         "read_articles": "articles lus",
+        "read_articles_one": "article lu",
         "tech": "Détails techniques",
         "open_article": "Lire l'article",
         "verify_tip": "Cherche ce que d'autres sources disent des principales affirmations de cet article (environ 1 minute).",
@@ -118,6 +120,9 @@ TEXT = {
         "articles": "articles",
         "groups": "groupes",
         "stories": "sujets",
+        "articles_one": "article",
+        "groups_one": "groupe",
+        "stories_one": "sujet",
         "why": "À retenir",
         "sources": "Sources",
         "more": "Autres articles du même sujet",
@@ -242,7 +247,9 @@ TEXT = {
         "older": "Previous day",
         "latest": "Today",
         "categories": "categories",
+        "categories_one": "category",
         "read_articles": "articles read",
+        "read_articles_one": "article read",
         "tech": "Technical details",
         "open_article": "Read the article",
         "verify_tip": "Looks up what other sources say about the main claims of this article (about 1 minute).",
@@ -269,6 +276,9 @@ TEXT = {
         "articles": "articles",
         "groups": "groups",
         "stories": "stories",
+        "articles_one": "article",
+        "groups_one": "group",
+        "stories_one": "story",
         "why": "Why it matters",
         "sources": "Sources",
         "more": "Other articles on this story",
@@ -431,6 +441,12 @@ def human_duration(seconds: int) -> str:
     return f"{seconds // 3600}\u00a0h {seconds % 3600 // 60:02d}\u00a0min"
 
 
+def counted(n: int, key: str, text: dict, language: str) -> str:
+    """A number with its noun, singular or plural: French counts 0 and 1 as singular, English only 1."""
+    single = n == 1 or (language == "fr" and n == 0)
+    return f"{n} {text.get(key + '_one', text[key]) if single else text[key]}"
+
+
 def story_view(story, articles: dict, latest: dict[str, int] | None = None, covered: dict[str, int] | None = None) -> dict:
     """Number the cited sources of a story and attach them to its sentences."""
     numbers: dict[str, int] = {}
@@ -505,6 +521,7 @@ def create_app(
     templates.env.filters["clock"] = lambda ts: datetime.fromtimestamp(ts, tz).strftime("%H:%M") if ts else ""
     templates.env.filters["hue"] = hue
     templates.env.filters["squash"] = squash
+    templates.env.filters["count"] = lambda n, key: counted(n, key, text, settings.language)
     run_lock = threading.Lock()
     verify_lock = threading.Lock()
     coverage_lock = threading.Lock()

@@ -24,7 +24,7 @@
 <header class="hero hue-{{ b.category | hue }}">
   <a class="back" href="/d/{{ day }}">← {{ t.all }}</a>
   <h1><span class="dot" aria-hidden="true"></span>{{ b.category }}</h1>
-  <p class="lede"><time datetime="{{ day }}">{{ day | longdate }}</time> · {{ stories | length }} {{ t.stories }} · {{ b.n_articles }} {{ t.read_articles }}</p>
+  <p class="lede"><time datetime="{{ day }}">{{ day | longdate }}</time> · {{ stories | length | count("stories") }} · {{ b.n_articles | count("read_articles") }}</p>
   {% if (compare_models and not busy) or has_compare %}
   <p class="heroactions">
     {% if compare_models and not busy %}
@@ -58,6 +58,6 @@
 {{ story(s, "/d/" ~ day ~ "/" ~ (b.category | urlencode)) }}
 {% endfor %}
 <details class="tech"><summary>{{ t.tech }}</summary>
-  <p>{{ b.n_articles }} {{ t.articles }} · {{ b.n_clusters }} {{ t.groups }}{% if b.llm_calls %} · {{ b.llm_calls }} {{ t.cost }} · {{ b.tokens_in + b.tokens_out }} {{ t.tokens }} · {{ b.model }}{% endif %}{% if b.finished_at %} · {{ t.updated }} {{ b.finished_at | clock }}{% endif %}</p>
+  <p>{{ b.n_articles | count("articles") }} · {{ b.n_clusters | count("groups") }}{% if b.llm_calls %} · {{ b.llm_calls }} {{ t.cost }} · {{ b.tokens_in + b.tokens_out }} {{ t.tokens }} · {{ b.model }}{% endif %}{% if b.finished_at %} · {{ t.updated }} {{ b.finished_at | clock }}{% endif %}</p>
 </details>
 {% endblock %}
