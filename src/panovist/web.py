@@ -521,6 +521,8 @@ def create_app(
     coverer_factory: Callable[[Database], Coverer] | None = None,
     models_provider: Callable[[], list[str]] | None = None,
 ) -> FastAPI:
+    commit = settings.commit.strip()[:12] if re.fullmatch(r"[0-9a-f]{7,40}", settings.commit.strip()) else ""
+    release = f"{__version__} ({commit})" if commit else __version__
     db = Database(settings.db_path)
     templates = Jinja2Templates(directory=HERE / "templates")
     text = TEXT.get(settings.language, TEXT["en"])
@@ -669,7 +671,7 @@ def create_app(
             "lang": settings.language,
             "csrf": csrf(request),
             "auth": settings.auth == "password",
-            "version": __version__,
+            "version": release,
             "busy": run_lock.locked(),
             "last_error": state["last_error"],
             "verify_on": settings.verify_enabled,
@@ -682,7 +684,7 @@ def create_app(
 
     @app.get("/health")
     def health():
-        return {"status": "ok", "version": __version__}
+        return {"status": "ok", "version": __version__, "commit": commit}
 
     @app.get("/login", response_class=HTMLResponse)
     def login_form(request: Request):

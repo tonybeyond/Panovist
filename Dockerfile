@@ -14,4 +14,7 @@ VOLUME /data
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
   CMD ["python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=4).status == 200 else 1)"]
+# Last, so that a new commit does not rebuild the layers above.
+ARG PANOVIST_COMMIT=""
+ENV PANOVIST_COMMIT=$PANOVIST_COMMIT
 CMD ["panovist", "serve", "--host", "0.0.0.0", "--port", "8080"]

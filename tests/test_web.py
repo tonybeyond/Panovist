@@ -250,3 +250,20 @@ def test_check_fails_when_a_page_breaks(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(web, "counted", lambda *a, **k: 1 / 0)
     assert cli.check(settings) == 1
     assert "FAIL 500 /" in capsys.readouterr().out
+
+
+def test_footer_and_health_name_the_commit(tmp_path):
+    settings = make_settings(tmp_path, commit="37904b1", auth="none")
+    seed(settings)
+    c = TestClient(create_app(settings))
+    assert "Panovist 0.1.0 (37904b1)</footer>" in c.get("/d/2026-01-01").text
+    assert c.get("/health").json()["commit"] == "37904b1"
+
+
+@pytest.mark.parametrize("commit", ["", "<b>x</b>", "not-a-sha", "abc"])
+def test_a_missing_or_odd_commit_is_left_out(tmp_path, commit):
+    settings = make_settings(tmp_path, commit=commit, auth="none")
+    seed(settings)
+    c = TestClient(create_app(settings))
+    assert "Panovist 0.1.0</footer>" in c.get("/d/2026-01-01").text
+    assert c.get("/health").json()["commit"] == ""

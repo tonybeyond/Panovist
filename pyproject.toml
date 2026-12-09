@@ -36,5 +36,12 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["src/panovist"]
 
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+ignore = ["E501"]  # interface texts are long single lines
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]

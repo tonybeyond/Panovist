@@ -1,6 +1,9 @@
 services:
   panovist:
-    build: .
+    build:
+      context: .
+      args:
+        PANOVIST_COMMIT: ${PANOVIST_COMMIT:-}
     image: panovist:0.1.0
     restart: unless-stopped
     env_file: .env

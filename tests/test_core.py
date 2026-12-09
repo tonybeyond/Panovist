@@ -120,7 +120,9 @@ def test_fetcher_revalidates_redirect_targets():
             return httpx.Response(404)
         return httpx.Response(302, headers={"location": "http://private.example/secret"})
 
-    resolve = lambda host: ["10.0.0.5"] if host == "private.example" else ["93.184.216.34"]
+    def resolve(host):
+        return ["10.0.0.5"] if host == "private.example" else ["93.184.216.34"]
+
     fetcher = Fetcher("test", client=httpx.Client(transport=httpx.MockTransport(handler)), resolve=resolve, delay=0)
     assert fetcher.article_text("http://public.example/story") == ""
 

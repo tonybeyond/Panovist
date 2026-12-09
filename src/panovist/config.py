@@ -76,6 +76,7 @@ class Settings(BaseSettings):
     password_file: Path | None = None
     secret_key: str = ""
     scheduler: bool = True
+    commit: str = ""  # short git commit of the build, set by the image; shown next to the version
 
     def _secret(self, value: str, file: Path | None) -> str:
         if value:
@@ -104,7 +105,7 @@ class Settings(BaseSettings):
     def _check_youtube_proxy(self) -> Settings:
         from .youtube import proxy_url
 
-        self.schedule_hours  # a mistyped hour stops the start
+        _ = self.schedule_hours  # a mistyped hour stops the start
         proxy_url(self.transcript_proxy)  # a mistyped address stops the start instead of failing video by video
         return self
 

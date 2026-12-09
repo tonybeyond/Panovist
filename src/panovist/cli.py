@@ -51,6 +51,7 @@ def check(settings: Settings, limit: int = 12) -> int:
         return failed
 
     failed = asyncio.run(render())
+    print(f"commit: {settings.commit.strip() or 'unknown'}")
     print(f"schedule: {', '.join(map(str, settings.schedule_hours))} h ({settings.timezone})")
     return 1 if failed else 0
 

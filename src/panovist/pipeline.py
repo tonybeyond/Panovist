@@ -239,7 +239,7 @@ class Briefer:
         missing = [r for r in rows if r["embedding"] is None]
         if missing:
             vectors = self.llm.embed([embed_text(r, self.s.embed_prefix) for r in missing])
-            for r, v in zip(missing, vectors):
+            for r, v in zip(missing, vectors, strict=True):  # a short answer must fail, not leave gaps
                 self.db.set_embedding(r["id"], v)
             rows = self.db.day_articles(day, category)
         matrix = np.stack([blob_to_vector(r["embedding"]) for r in rows])

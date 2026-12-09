@@ -62,7 +62,18 @@ scripts/deploy.sh
 It asks GitHub whether the tests passed for the commit it is about to deploy and stops if they did not
 (`--skip-ci` skips the question). Then it pulls, rebuilds, restarts, waits for the container to be healthy and runs
 `panovist check` inside it. It needs git, docker compose, curl and python3 on the host. If the container does not
-come back healthy or a page fails, it prints the command that goes back to the previous commit.
+come back healthy or a page fails, it prints the command that goes back.
+
+Each deployed image is also tagged with its short commit (`panovist:37904b1`), and the footer of every page shows
+the commit that is running. The last three images are kept:
+
+```sh
+scripts/deploy.sh --list             # images kept, and the one that runs
+scripts/deploy.sh --rollback         # restart on the previous image, without rebuilding
+scripts/deploy.sh --rollback <sha>   # restart on the image of that commit
+```
+
+A rollback changes the running image only; the next plain `scripts/deploy.sh` returns to the tip of the branch.
 
 `panovist check` renders the home page and the briefings it links to, in-process: no password, no network, nothing
 written. It exits 1 when a page does not render.
@@ -219,7 +230,11 @@ Limits:
 ```bash
 uv sync
 uv run pytest
+uvx ruff check src tests
 ```
+
+On every push, GitHub Actions runs the lint, `shellcheck` on `scripts/`, the tests, then builds the Docker image
+and renders the pages inside it.
 
 ## License
 

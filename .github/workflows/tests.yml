@@ -26,6 +26,28 @@ jobs:
       - name: Install
         run: uv sync --locked
       - name: Lint
-        run: uvx ruff check --select F,E9 src tests
+        run: uvx ruff check src tests
+      - name: Shell scripts
+        run: shellcheck scripts/*.sh
       - name: Tests
         run: uv run pytest -q
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build --build-arg "PANOVIST_COMMIT=${GITHUB_SHA::7}" -t panovist:ci .
+      - name: Render the pages inside the image
+        shell: bash  # with pipefail: a failed check must fail the step
+        run: |
+          docker run --rm --read-only --tmpfs /tmp --cap-drop ALL \
+            -e PANOVIST_FRESHRSS_URL=http://freshrss.invalid \
+            -e PANOVIST_FRESHRSS_USER=ci \
+            -e PANOVIST_FRESHRSS_API_PASSWORD=ci \
+            -e PANOVIST_LLM_MODEL=ci \
+            panovist:ci panovist check | tee check.txt
+          grep -qx "commit: ${GITHUB_SHA::7}" check.txt
