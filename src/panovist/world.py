@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import unquote, urlencode, urlsplit
 
 from .db import Database
+from .titles import NOT_A_CONFLICT
 
 log = logging.getLogger("panovist")
 
@@ -29,8 +30,11 @@ LEVELS = {"high": -7.0, "extreme": -9.0}  # Goldstein score, or lower
 QUERY_MAX = 80
 QUERY_WORDS = 6
 SHOWN = 40  # stories in the list
+READ = 60  # stories handed to the page, which leaves out those that report no conflict
 STEPS = 5  # colours of the map
 CACHED = 32
+VERBAL = ("10", "11", "12", "13")  # CAMEO root codes: words; the others are deeds
+LEVEL_CODES = {"high": ("13", "14", "15", "17", "18", "19", "20"), "extreme": ("18", "19", "20")}  # that can score so low
 MIN_WORDS = 4  # an address with fewer words has no title to read
 TITLE_MAX = 160
 
@@ -132,7 +136,26 @@ def title(url: str) -> str:
     return text[0].upper() + text[1:]
 
 
-def stories(rows, shown: int = SHOWN) -> tuple[list[dict], int, int]:
+def judged(stories: list[dict], kinds: dict[str, str], f: Filters) -> list[dict]:
+    """The stories to show, under the type read in their title when there is one rather than the code of GDELT.
+
+    Left out: those that report no conflict, and those whose type is not what the filters ask for."""
+    out = []
+    for s in stories:
+        kind = kinds.get(s["title"], "")
+        if kind == NOT_A_CONFLICT:
+            continue
+        if kind:
+            if f.kind and (f.kind == "verbal") != (kind in VERBAL):
+                continue
+            if f.level and kind not in LEVEL_CODES[f.level]:
+                continue
+        root = kind or s["code"][:2]
+        out.append(s | {"root": root, "grave": root in LEVEL_CODES["extreme"] if kind else s["goldstein"] <= LEVELS["extreme"]})
+    return out[:SHOWN]
+
+
+def stories(rows, shown: int = READ) -> tuple[list[dict], int, int]:
     """Articles under one title are one story: the first ones, how many there are, how many articles. The most reprinted first, then the most recent and the gravest.
 
     Those GDELT could not place come after the others: a conflict that happens nowhere is most often a coding error."""

@@ -12,7 +12,21 @@ from panovist.db import Database
 from panovist.gdelt import FIPS_TO_ISO, parse_export
 from panovist.texts import TEXT
 from panovist.web import create_app
-from panovist.world import PERIODS, Atlas, Filters, World, bounds, site, step, stories, title, where
+from panovist.world import (
+    PERIODS,
+    READ,
+    SHOWN,
+    Atlas,
+    Filters,
+    World,
+    bounds,
+    judged,
+    site,
+    step,
+    stories,
+    title,
+    where,
+)
 from test_gdelt import row
 from test_web import make_settings
 
@@ -86,6 +100,26 @@ def test_the_gravest_event_speaks_for_a_story_and_untitled_ones_stay_apart():
     a = rows("https://a.test/one-two-three-four", goldstein=-4.0, code="120") + rows("https://b.test/one-two-three-four", code="194")
     assert stories(a)[0][0]["code"] == "194"
     assert stories(rows("https://a.test/1", "https://a.test/2"))[1] == 2
+
+
+def test_a_story_is_listed_under_the_type_read_in_its_title():
+    listed, *_ = stories(rows(*[f"https://a.test/{t}" for t in ("war-in-the-town", "storm-hits-the-town", "nobody-read-this-title", "talks-on-the-town")]))
+    kinds = {"War in the town": "19", "Storm hits the town": "none", "Nobody read this title": "", "Talks on the town": "11"}
+
+    def shown(**filters):
+        return {s["title"]: (s["root"], s["grave"]) for s in judged(listed, kinds, Filters(**filters))}
+
+    unread = {"Nobody read this title": ("19", True)}
+    assert shown() == {"War in the town": ("19", True), "Talks on the town": ("11", False)} | unread
+    assert shown(kind="material") == shown(level="extreme") == shown(level="high") == {"War in the town": ("19", True)} | unread
+    assert shown(kind="verbal") == {"Talks on the town": ("11", False)} | unread
+
+
+def test_the_place_of_what_is_left_out_goes_to_the_next():
+    listed, *_ = stories(rows(*[f"https://a.test/story-of-the-town-{i}x" for i in range(READ + 5)]))
+    assert len(listed) == READ and len(judged(listed, {}, Filters())) == SHOWN
+    out = {s["title"]: "none" for s in listed[: READ - SHOWN]}
+    assert judged(listed, out, Filters())[0]["title"] == listed[READ - SHOWN]["title"]
 
 
 def test_colours_cover_every_count():

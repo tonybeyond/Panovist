@@ -5,11 +5,13 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+from panovist import db as db_module
 from panovist import web
 from panovist.db import Database
 from panovist.gdelt import Collector
 from panovist.llm import LLMError
-from panovist.titles import BATCH, RETRY_AFTER, Titles, Translated, Translations, translate
+from panovist.texts import TEXT
+from panovist.titles import BATCH, KINDS, RETRY_AFTER, SYSTEM, Titles, Translated, Translations, translate
 from test_web import make_settings
 from test_world import NOW, SLOT, event, fill
 
@@ -64,7 +66,19 @@ def test_answers_are_matched_by_id_and_cleaned():
     def answer(found):
         return [Translated(id=" t2 ", text="Deux\n\u202e fois"), Translated(id="T1", text="Un"), Translated(id="T1", text="Autre"),
                 Translated(id="T9", text="Inconnu"), Translated(id="T3", text="x" * 999)]
-    assert translate(Model(answer), ["a", "b", "c"], "French") == {"a": "Un", "b": "Deux fois"}
+    assert translate(Model(answer), ["a", "b", "c"], "French") == {"a": ("Un", ""), "b": ("Deux fois", "")}
+
+
+def test_only_a_known_kind_is_believed():
+    kinds = [" Fight ", "none", "war", ""]
+    model = Model(lambda found: [Translated(id=i, text="x", kind=k) for (i, _), k in zip(found, kinds, strict=True)])
+    assert [kind for _, kind in translate(model, ["a", "b", "c", "d"], "French").values()] == ["19", "none", "", ""]
+
+
+def test_every_kind_is_explained_to_the_model_and_has_a_label():
+    for word, code in KINDS.items():
+        assert f"{word} (" in SYSTEM
+        assert word == "none" or f"cameo_{code}" in TEXT["fr"]
 
 
 def test_too_few_answers_are_a_failure():
@@ -77,7 +91,7 @@ def test_titles_are_translated_once(make):
     t, wanted = make(model), [f"title {i}" for i in range(BATCH + 2)]
     assert t.read([*wanted, "", wanted[0]]) == ({}, True)
     until(lambda: not t.read(wanted)[1])
-    assert t.read(wanted)[0] == {w: f"FR {w}" for w in wanted}
+    assert t.read(wanted)[0] == {w: (f"FR {w}", "") for w in wanted}
     assert sorted(model.asked) == sorted(wanted) and model.closed == 2
     assert t.read([]) == ({}, False)
 
@@ -87,7 +101,7 @@ def test_a_title_left_out_keeps_its_own_words(make):
     t = make(model)
     t.read(["a", "b", "c"])
     until(lambda: not t.read(["a", "b", "c"])[1])
-    assert t.read(["a", "b"])[0] == {"a": "a", "b": "ok"} and len(model.asked) == 3
+    assert t.read(["a", "b"])[0] == {"a": ("a", ""), "b": ("ok", "")} and len(model.asked) == 3
 
 
 def test_after_a_failure_the_model_is_left_alone_for_a_while(make, caplog):
@@ -105,10 +119,21 @@ def test_after_a_failure_the_model_is_left_alone_for_a_while(make, caplog):
 def test_translations_go_with_the_events(tmp_path):
     db = Database(tmp_path / "p.db")
     fill(db, event(1), slot=SLOT - 40 * 86400)
-    db.add_titles("fr", {"old": "vieux"}, NOW - 40 * 86400)
-    db.add_titles("fr", {"new": "neuf"}, NOW)
+    db.add_titles("fr", {"old": ("vieux", "19")}, NOW - 40 * 86400)
+    db.add_titles("fr", {"new": ("neuf", "none")}, NOW)
     db.purge_gdelt(SLOT - 30 * 86400)
-    assert db.titles("fr", ["old", "new"]) == {"new": "neuf"} and db.titles("de", ["new"]) == {}
+    assert db.titles("fr", ["old", "new"]) == {"new": ("neuf", "none")} and db.titles("de", ["new"]) == {}
+
+
+def test_titles_translated_before_kinds_existed_are_asked_again(tmp_path, monkeypatch):
+    with monkeypatch.context() as m:
+        m.setattr(db_module, "MIGRATIONS", db_module.MIGRATIONS[:4])
+        old = Database(tmp_path / "p.db")
+        old._x("INSERT INTO titles (language, title, text, at) VALUES ('fr', 'a', 'A', 1)")
+    db = Database(tmp_path / "p.db")
+    assert db.titles("fr", ["a"]) == {}
+    db.add_titles("fr", {"a": ("A", "")}, NOW)
+    assert db.titles("fr", ["a"]) == {"a": ("A", "")}
 
 
 # --- page -------------------------------------------------------------------------------
@@ -131,7 +156,7 @@ def test_the_page_shows_the_translation_above_the_source(site):
     client, model = site()
     with client as c:
         first = c.get("/world").text
-        assert TITLE in first and 'http-equiv="refresh"' in first and "Traduction des titres en cours" in first
+        assert TITLE in first and 'http-equiv="refresh"' in first and "classement des titres en cours" in first
         until(lambda: "http-equiv" not in c.get("/world").text)
         body = c.get("/world").text
     assert f"<h3>FR {TITLE}</h3>" in body and "en cours" not in body
@@ -177,3 +202,20 @@ def test_titles_are_ready_before_the_page_is_opened(tmp_path, monkeypatch):
     with TestClient(web.create_app(settings, collector=collector)) as c:
         until(lambda: db.titles("fr", [TITLE]))
         assert "http-equiv" not in c.get("/world").text
+
+
+def test_the_page_believes_the_title_rather_than_the_code(tmp_path, monkeypatch):
+    """GDELT codes "take aim" as a fight: the storm goes, and the arrest is no longer one."""
+    kinds = {"Monster storms take aim at california": "none", "Police arrest three after the raid": "coercion"}
+    model = Model(lambda found: [Translated(id=i, text=f"FR {t}", kind=kinds[t]) for i, t in found])
+    monkeypatch.setattr(web, "connect", lambda settings, db: model)
+    settings = make_settings(tmp_path, gdelt=True, auth="none", language="fr")
+    fill(Database(settings.db_path), *(
+        event(n, url="https://news.test/" + t.lower().replace(" ", "-"), code="190", goldstein=-10.0, country="US")
+        for n, t in enumerate(kinds)))
+    with TestClient(web.create_app(settings)) as c:
+        assert c.get("/world").text.count('<span class="pill bad">Combat</span>') == 2  # until the titles are read
+        until(lambda: "http-equiv" not in c.get("/world").text)
+        body = c.get("/world").text
+        assert "storms" not in body and '<span class="pill">Contrainte</span>' in body
+        assert "Police arrest" not in c.get("/world?level=extreme").text
