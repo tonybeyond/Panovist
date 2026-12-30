@@ -1,7 +1,6 @@
 # Fusion de news-dashboard dans Panovist : proposition
 
-État au 2026-12-30 : étapes 1 à 3 en service ; étape 4 codée et testée en local, pas encore
-déployée ; l'étape 5 reste à faire. L'app autonome est hors périmètre.
+État au 2026-12-30 : étapes 1 à 4 en service ; l'étape 5 reste à faire. L'app autonome est hors périmètre.
 
 ## Décision proposée
 
@@ -84,6 +83,7 @@ incertaine). Pour une catégorie « Monde », mieux vaut ajouter des flux intern
 4. **Liens entre les deux** (codés) : pays des sujets, dans les deux sens. Jugés sur les 222 sujets du 24 au 30 décembre
    2026, avec le modèle en service : 13 reliés, tous à propos, aucun oubli net ; un seul change d'un passage à l'autre.
    Demander des codes ISO donnait `GE` (Géorgie) à un accord de l'OSCE : le modèle écrit donc des noms.
+   Ajout demandé ensuite : titres de la page « Monde » traduits par le modèle, la source en dessous.
 5. **Pays qui s'agitent**, après 30 jours de collecte.
 
 Les étapes 1 à 3 tiennent dans le conteneur actuel, avec le même script de déploiement et le même retour arrière.

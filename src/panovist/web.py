@@ -29,14 +29,15 @@ from .db import Database
 from .deepresearch import DeepResearch
 from .gdelt import CHECK_EVERY, Collector
 from .llm import LLM, LLMError
-from .pipeline import build
+from .pipeline import LANGUAGES, build, connect
 from .routes import briefings, evidence, preferences, world
 from .schedule import last_slot, purge_before, run_due, schedule_state, tally
 from .searx import Searx
 from .texts import TEXT
+from .titles import Titles
 from .verify import Verifier, build_verifier
 from .views import counted, hue, long_date, squash
-from .world import World
+from .world import Filters, World
 
 log = logging.getLogger("panovist")
 HERE = Path(__file__).parent
@@ -180,6 +181,19 @@ def create_app(
                 log.exception("scheduler tick failed")
             await asyncio.sleep(60)
 
+    events_page = World(db, lambda: now()) if settings.gdelt else None
+    titles = None
+    if events_page and settings.language != "en":  # nearly all of them are in English already
+        language = LANGUAGES.get(settings.language, settings.language)
+        titles = Titles(db, settings.language, language, lambda: connect(settings, db), lambda: now())
+
+    def prepare_titles() -> None:
+        """Have the titles of the page translated before someone opens it; the other views are done when asked for."""
+        try:
+            titles.read([s["title"] for s in events_page.view(Filters())["stories"]])
+        except Exception:
+            log.exception("titles of the world page not prepared")
+
     if collector is None and settings.scheduler and settings.gdelt:
         collector = Collector(settings, db)
 
@@ -187,6 +201,8 @@ def create_app(
         """World events, in a task of their own: a slow or failing GDELT never holds up the briefings."""
         while True:
             await asyncio.to_thread(collector.check)
+            if titles:
+                await asyncio.to_thread(prepare_titles)
             await asyncio.sleep(CHECK_EVERY)
 
     @asynccontextmanager
@@ -203,6 +219,8 @@ def create_app(
         if events:
             collector.stop()
             events.cancel()
+        if titles:
+            titles.close()
         db.close()
 
     app = FastAPI(title="Panovist", version=__version__, docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -339,7 +357,8 @@ def create_app(
         make_verifier=verifier_factory or (lambda d: build_verifier(settings, d, searx)),
         make_coverer=coverer_factory or (lambda d: build_coverer(settings, d, searx)),
         researched=researched,
-        world=World(db, lambda: now()) if settings.gdelt else None,
+        world=events_page,
+        titles=titles,
         purged=purged,
     )
     for area in (briefings, preferences, evidence, world):

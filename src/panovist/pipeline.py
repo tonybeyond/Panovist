@@ -399,9 +399,8 @@ def chosen_model(settings: Settings, db: Database) -> str:
     return db.get_setting("llm_model") or settings.llm_model
 
 
-def build(settings: Settings, db: Database, model: str | None = None) -> Briefer:
-    """A briefer using ``model`` when given, else the chosen model."""
-    fresh = FreshRSS(settings.freshrss_url, settings.freshrss_user, settings.freshrss_password)
+def connect(settings: Settings, db: Database, model: str | None = None) -> LLM:
+    """The server of the models, on ``model`` when given, else on the chosen model."""
     llm = LLM(
         settings.llm_api,
         settings.llm_url,
@@ -420,6 +419,13 @@ def build(settings: Settings, db: Database, model: str | None = None) -> Briefer
         if offered is not None and llm.model not in offered:
             log.warning("model %s is no longer offered by the server, writing with %s", llm.model, settings.llm_model)
             llm.model = settings.llm_model
+    return llm
+
+
+def build(settings: Settings, db: Database, model: str | None = None) -> Briefer:
+    """A briefer using ``model`` when given, else the chosen model."""
+    fresh = FreshRSS(settings.freshrss_url, settings.freshrss_user, settings.freshrss_password)
+    llm = connect(settings, db, model)
     fetcher = Fetcher(settings.user_agent) if settings.fetch_fulltext else None
     transcripts = Transcripts([settings.language, "en"], proxy=settings.transcript_proxy) if settings.youtube_transcripts else None
     return Briefer(settings, db, fresh, llm, fetcher, transcripts)
