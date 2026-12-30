@@ -70,19 +70,21 @@
     {% endif %}
     <h2 id="stories">{{ t.world_stories }}</h2>
     <p class="hint">{{ t.world_machine }}</p>
+    {% if translating %}<p class="hint" role="status">{{ t.world_translating }}</p>{% endif %}
     {% if f.country %}<p class="hint"><a href="{{ f.link(country="") }}">{{ t.world_every_country }}</a></p>{% endif %}
     <ol class="reports">
       {% for s in stories %}
       <li>
-        <h3>{% if s.url %}<a href="{{ s.url }}" rel="noopener noreferrer" target="_blank">{{ s.title }}</a>{% else %}{{ s.title }}{% endif %}</h3>
+        <h3>{{ s.title }}</h3>
+        {% if s.url %}<p class="source"><a href="{{ s.url }}" rel="noopener noreferrer" target="_blank">{{ s.links[0].site }}</a>{% if s.original %} <span lang="en">{{ s.original }}</span>{% endif %}</p>{% endif %}
         <p class="facts">
           {% if s.kind %}<span class="pill{% if s.goldstein <= -9 %} bad{% endif %}">{{ s.kind }}</span>{% endif %}
           {% if s.country_name %}<a href="{{ f.link(country=s.country) }}">{{ s.country_name }}</a>{% endif %}
           {% if s.place and s.place != s.country_name %}<span>{{ s.place }}</span>{% endif %}
           <span>{{ s.slot | moment }}</span>
         </p>
-        <p class="facts">{{ s.n_sites | count("world_site") }} :
-          {% for l in s.links %}{% if l.url %}<a href="{{ l.url }}" rel="noopener noreferrer" target="_blank">{{ l.site }}</a>{% else %}{{ l.site }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if s.more %} +{{ s.more }}{% endif %}</p>
+        {% if s.n_sites > 1 %}<p class="facts">{{ s.n_sites | count("world_site") }} :
+          {% for l in s.links %}{% if l.url %}<a href="{{ l.url }}" rel="noopener noreferrer" target="_blank">{{ l.site }}</a>{% else %}{{ l.site }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if s.more %} +{{ s.more }}{% endif %}</p>{% endif %}
       </li>
       {% else %}<li class="none">{{ t.world_nothing }}</li>{% endfor %}
     </ol>

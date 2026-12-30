@@ -28,10 +28,11 @@ def register(app: FastAPI, ctx: Context) -> None:
     def named(code: str) -> str:
         return atlas.name(code, settings.language)
 
-    def story(s: dict) -> dict:
+    def story(s: dict, translated: dict[str, str]) -> dict:
         links = [{"site": name, "url": _safe_url(url)} for name, url in s["sites"].items()]
         return s | {
-            "title": s["title"] or text["world_untitled"],
+            "title": translated.get(s["title"]) or s["title"] or text["world_untitled"],
+            "original": s["title"] if translated.get(s["title"], s["title"]) != s["title"] else "",
             "url": links[0]["url"] if links else "",
             "links": links[:SITES_SHOWN],
             "more": max(len(links) - SITES_SHOWN, 0),
@@ -53,6 +54,7 @@ def register(app: FastAPI, ctx: Context) -> None:
         ctx.guard(request)
         f = Filters.read(request.query_params, atlas)
         v = world.view(f)
+        translated, coming = ctx.titles.read([s["title"] for s in v["stories"]]) if ctx.titles else ({}, False)
         age = int(ctx.now()) - v["latest"] if v["latest"] else None
         x, y, width, height = atlas.views[f.region]
         lows = v["lows"]
@@ -66,7 +68,9 @@ def register(app: FastAPI, ctx: Context) -> None:
             shapes=atlas.countries,
             named=named,
             briefed=briefed(f),
-            stories=[story(s) for s in v["stories"]],
+            stories=[story(s, translated) for s in v["stories"]],
+            translating=coming,
+            refresh=coming,
             legend=[(low, lows[i + 1] - 1 if i + 1 < len(lows) else None) for i, low in enumerate(lows)],
             top=v["ranking"][:TOP],
             rest=v["ranking"][TOP:],

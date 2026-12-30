@@ -221,10 +221,23 @@ def _add_countries(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE stories ADD COLUMN countries TEXT")
 
 
+def _add_titles(conn: sqlite3.Connection) -> None:
+    """Version 4: titles of the world events, translated."""
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS titles (
+               language TEXT NOT NULL,
+               title TEXT NOT NULL,            -- as read in the address
+               text TEXT NOT NULL,
+               at INTEGER NOT NULL,            -- when it was translated, unix seconds
+               PRIMARY KEY (language, title)
+           ) WITHOUT ROWID"""
+    )
+
+
 # Schema changes, in order; ``PRAGMA user_version`` holds how many a file has been through. Append, never edit or
 # reorder. A migration that was interrupted runs again, so it must be repeatable. It must also only add (tables,
 # columns with a default, indexes): a rollback runs the previous image on the already migrated file.
-MIGRATIONS = [_baseline, _add_gdelt, _add_countries]
+MIGRATIONS = [_baseline, _add_gdelt, _add_countries, _add_titles]
 
 
 class Database:
@@ -400,6 +413,26 @@ class Database:
         if self._q("SELECT 1 FROM gdelt_files WHERE slot<? LIMIT 1", (before,)):
             self._x("DELETE FROM gdelt_events WHERE slot<?", (before,))
             self._x("DELETE FROM gdelt_files WHERE slot<?", (before,))
+            self._x("DELETE FROM titles WHERE at<?", (before,))
+
+    def titles(self, language: str, titles: list[str]) -> dict[str, str]:
+        """Translation by title, of those that have one."""
+        rows = self._q(
+            f"SELECT title, text FROM titles WHERE language=? AND title IN ({','.join('?' * len(titles))})", (language, *titles)
+        )
+        return {r["title"]: r["text"] for r in rows}
+
+    def add_titles(self, language: str, texts: dict[str, str], at: int) -> None:
+        with self._lock:
+            try:
+                self._conn.executemany(
+                    "INSERT OR REPLACE INTO titles (language, title, text, at) VALUES (?,?,?,?)",
+                    [(language, title, text, at) for title, text in texts.items()],
+                )
+                self._conn.commit()
+            except BaseException:
+                self._conn.rollback()
+                raise
 
     def _reader(self) -> sqlite3.Connection:
         """A read-only connection apart from the shared one, for what must neither wait for a writer nor hold it."""

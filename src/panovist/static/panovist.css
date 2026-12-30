@@ -362,8 +362,8 @@ main.wide > .notice, .col .notice { max-width: none; }
 .reports { list-style: none; margin: 0; padding: 0; }
 .reports li { padding: 14px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .reports h3 { margin: 0 0 6px; font-size: 16px; line-height: 1.35; font-weight: 600; }
-.reports h3 a { color: var(--text); text-decoration: none; }
-.reports h3 a:hover { color: var(--accent); text-decoration: underline; }
+.source { margin: 0 0 6px; font-size: 14px; }
+.source span { margin-left: 6px; font-size: 13px; color: var(--muted); }
 .facts { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; margin: 4px 0 0; font-size: 13px; color: var(--muted); }
 .reports .facts + .facts { display: block; }
 .figs { width: 100%; border-collapse: collapse; font-size: 14px; color: var(--text); }

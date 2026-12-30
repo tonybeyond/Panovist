@@ -230,13 +230,19 @@ world's news into coded events and publishes a file every 15 minutes. The **Worl
 
 - a map of the number of articles by country, drawn by the server, with a zoom by region;
 - the most reprinted articles. GDELT gives no title, so the page reads one in the address of the article; articles under
-  the same title count as one, ranked by the number of sites that ran it;
+  the same title count as one, ranked by the number of sites that ran it. Unless the interface is in English, the model translates the titles; the
+  original stays below, next to the link to the source;
 - filters by period (24 hours, 7 or 30 days), country, type, gravity and words, all in the address of the page.
 
 Briefings and events are linked both ways. A story about a conflict or relations between states shows the countries it
 concerns, with the number of articles on each; the page of a country lists the stories of your briefings about it. The
 model names the countries in one more call per briefing, made once the briefing is finished: if it fails, only the links
 are missing. Briefings written before this version have none.
+
+Titles are translated five at a time and kept as long as the events. Those of the page as it opens are prepared after
+each collection, about 140 a day; those of another country, period or search the first time you ask for them: the page
+shows the original titles, then reloads. When the model fails, the original titles stay and it is asked again five
+minutes later.
 
 About the data:
 

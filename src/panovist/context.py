@@ -11,6 +11,7 @@ from .coverage import Coverer
 from .db import Database
 from .deepresearch import DeepResearch
 from .pipeline import Briefer
+from .titles import Titles
 from .verify import Verifier
 from .world import World
 
@@ -35,4 +36,5 @@ class Context:
     make_coverer: Callable[[Database], Coverer]
     researched: Callable[[list[str]], dict[str, int]]
     world: World | None  # None when the world events are off
+    titles: Titles | None  # None when their titles stay as they are, in English
     purged: Callable[[str], bool]  # whether the unused articles of a day have lost their text

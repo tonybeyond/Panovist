@@ -186,7 +186,7 @@ def test_page(env):
     body = unescape(r.text)
     assert r.status_code == 200 and "4 articles" in body and "1 article without a known country" in body
     assert re.search(r'<a href="/world\?country=UA&region=europe" tabindex="-1" class="s2"><title>Ukraine : 2 articles</title><path', body)
-    assert ">Russia fires missiles on kyiv</a>" in body and "2 sites" in body and ">Fight</span>" in body
+    assert "<h3>Russia fires missiles on kyiv</h3>" in body and "2 sites" in body and ">Fight</span>" in body
     assert 'href="https://www.a.test/russia-fires-missiles-on-kyiv" rel="noopener noreferrer"' in body
     assert "<script" not in body and "style=" not in body  # the content security policy would block them
     assert "default-src 'self'" in r.headers["content-security-policy"]
