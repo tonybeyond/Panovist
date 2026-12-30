@@ -1,14 +1,23 @@
-"""SQLite storage. One file, no migrations framework: the schema is created on open."""
+"""SQLite storage: one file, brought to the current schema on open by numbered migrations."""
 
 from __future__ import annotations
 
 import json
+import logging
+import os
+import shutil
 import sqlite3
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
+
+log = logging.getLogger("panovist")
+
+COMPACT_MIN_BYTES = 20_000_000
+COMPACT_MIN_SHARE = 0.25  # of the file
 
 BRIEFINGS_DDL = """
 CREATE TABLE {name} (
@@ -134,17 +143,101 @@ CREATE TABLE IF NOT EXISTS settings (
 """ + BRIEFINGS_DDL.format(name="IF NOT EXISTS briefings")
 
 
+def _add_variant(conn: sqlite3.Connection) -> None:
+    """Databases from before comparisons lack ``briefings.variant`` and its UNIQUE key: rebuild the table.
+
+    SQLite cannot alter a UNIQUE constraint. Foreign keys are switched off for the rebuild (a DROP would
+    otherwise cascade into ``stories``) and the ids are copied unchanged so ``stories.briefing_id`` stays valid.
+    """
+    if any(r["name"] == "variant" for r in conn.execute("PRAGMA table_info(briefings)")):
+        return
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys=OFF")  # a no-op inside a transaction, so set it first
+    try:
+        conn.executescript(
+            "BEGIN;\nDROP TABLE IF EXISTS briefings_new;\n"
+            + BRIEFINGS_DDL.format(name="briefings_new")
+            + f"INSERT INTO briefings_new ({BRIEFING_COLUMNS}) SELECT {BRIEFING_COLUMNS} FROM briefings;\n"
+            "DROP TABLE briefings;\nALTER TABLE briefings_new RENAME TO briefings;\nCOMMIT;"
+        )
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.execute("PRAGMA foreign_keys=ON")
+
+
+def _baseline(conn: sqlite3.Connection) -> None:
+    """Version 1: the schema as it was when versions were introduced, from an empty file or any earlier one."""
+    conn.executescript(SCHEMA)
+    _add_variant(conn)
+
+
+def _add_gdelt(conn: sqlite3.Connection) -> None:
+    """Version 2: world events. ``gdelt_days`` outlives the events it is computed from."""
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS gdelt_events (
+            id INTEGER PRIMARY KEY,          -- GLOBALEVENTID
+            slot INTEGER NOT NULL,           -- time of the file it came in, unix seconds
+            day TEXT NOT NULL,               -- when it happened according to GDELT
+            country TEXT NOT NULL,           -- ISO 3166-1 alpha-2, or ''
+            place TEXT NOT NULL,
+            geo_type INTEGER NOT NULL,
+            lat REAL,
+            lon REAL,
+            actor1 TEXT NOT NULL,
+            actor2 TEXT NOT NULL,
+            code TEXT NOT NULL,              -- CAMEO
+            quad INTEGER NOT NULL,
+            goldstein REAL NOT NULL,
+            tone REAL NOT NULL,
+            mentions INTEGER NOT NULL,
+            sources INTEGER NOT NULL,
+            articles INTEGER NOT NULL,
+            url TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS gdelt_events_slot ON gdelt_events (slot);
+        CREATE TABLE IF NOT EXISTS gdelt_files (
+            slot INTEGER PRIMARY KEY,
+            status TEXT NOT NULL,            -- ok | missing | bad
+            events INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS gdelt_days (
+            day TEXT NOT NULL,               -- UTC day of the files
+            country TEXT NOT NULL,
+            events INTEGER NOT NULL,
+            urls INTEGER NOT NULL,           -- distinct articles: one article often gives several events
+            goldstein REAL NOT NULL,         -- the lowest of the day
+            PRIMARY KEY (day, country)
+        ) WITHOUT ROWID;
+        """
+    )
+
+
+def _add_countries(conn: sqlite3.Connection) -> None:
+    """Version 3: the countries of a story, a JSON list of ISO codes; NULL when nobody looked for them."""
+    if not any(r["name"] == "countries" for r in conn.execute("PRAGMA table_info(stories)")):
+        conn.execute("ALTER TABLE stories ADD COLUMN countries TEXT")
+
+
+# Schema changes, in order; ``PRAGMA user_version`` holds how many a file has been through. Append, never edit or
+# reorder. A migration that was interrupted runs again, so it must be repeatable. It must also only add (tables,
+# columns with a default, indexes): a rollback runs the previous image on the already migrated file.
+MIGRATIONS = [_baseline, _add_gdelt, _add_countries]
+
+
 class Database:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
+        self._path = path
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA foreign_keys=ON")
-            self._conn.executescript(SCHEMA)
-            self._migrate_briefings()
+            self._migrate()
             # A run interrupted by a restart must not stay "running" forever.
             self._conn.execute(
                 "UPDATE briefings SET status='failed', error='interrupted by a restart' WHERE status='running'"
@@ -157,28 +250,14 @@ class Database:
             )
             self._conn.commit()
 
-    def _migrate_briefings(self) -> None:
-        """Databases from before comparisons lack ``briefings.variant`` and its UNIQUE key: rebuild the table.
-
-        SQLite cannot alter a UNIQUE constraint. Foreign keys are switched off for the rebuild (a DROP would
-        otherwise cascade into ``stories``) and the ids are copied unchanged so ``stories.briefing_id`` stays valid.
-        """
-        if any(r["name"] == "variant" for r in self._conn.execute("PRAGMA table_info(briefings)")):
-            return
-        self._conn.commit()
-        self._conn.execute("PRAGMA foreign_keys=OFF")  # a no-op inside a transaction, so set it first
-        try:
-            self._conn.executescript(
-                "BEGIN;\nDROP TABLE IF EXISTS briefings_new;\n"
-                + BRIEFINGS_DDL.format(name="briefings_new")
-                + f"INSERT INTO briefings_new ({BRIEFING_COLUMNS}) SELECT {BRIEFING_COLUMNS} FROM briefings;\n"
-                "DROP TABLE briefings;\nALTER TABLE briefings_new RENAME TO briefings;\nCOMMIT;"
-            )
-        except Exception:
-            self._conn.rollback()
-            raise
-        finally:
-            self._conn.execute("PRAGMA foreign_keys=ON")
+    def _migrate(self) -> None:
+        version = self._conn.execute("PRAGMA user_version").fetchone()[0]
+        if version > len(MIGRATIONS):
+            log.warning("database schema %d is newer than this version of Panovist (%d)", version, len(MIGRATIONS))
+        for n, migration in enumerate(MIGRATIONS[version:], version + 1):
+            migration(self._conn)
+            self._conn.execute(f"PRAGMA user_version={n}")
+            self._conn.commit()
 
     def close(self) -> None:
         with self._lock:
@@ -230,6 +309,142 @@ class Database:
 
     def set_fulltext(self, article_id: str, text: str) -> None:
         self._x("UPDATE articles SET fulltext=? WHERE id=?", (text, article_id))
+
+    # --- retention ----------------------------------------------------
+
+    def purge_articles(self, before: str) -> int:
+        """Drop the text and the vector of the articles first seen before the day ``before`` that no story uses.
+
+        The rows stay, with title and link: they tell an old article that FreshRSS sends again from a new one.
+        Returns how many articles were emptied.
+        """
+        with self._lock:
+            cur = self._conn.execute(
+                """UPDATE articles SET content='', fulltext=NULL, embedding=NULL
+                   WHERE first_day < ? AND (content <> '' OR fulltext IS NOT NULL OR embedding IS NOT NULL)
+                   AND id NOT IN (SELECT value FROM stories, json_each(stories.article_ids))""",
+                (before,),
+            )
+            self._conn.commit()
+            return cur.rowcount
+
+    def compact(self) -> int:
+        """Give the free space of the file back to the disk when there is a lot of it; returns the bytes freed.
+
+        SQLite reuses free pages, so a daily purge needs no compaction: this serves after a large one. It rewrites
+        the file, hence the thresholds and the check that the disk can hold the copies.
+        """
+        with self._lock:
+            page, pages, free = (
+                self._conn.execute(f"PRAGMA {p}").fetchone()[0] for p in ("page_size", "page_count", "freelist_count")
+            )
+            if free * page < COMPACT_MIN_BYTES or free < pages * COMPACT_MIN_SHARE:
+                return 0
+            needed = 2 * (pages - free) * page  # the temporary copy, then the write-ahead log
+            if shutil.disk_usage(self._path.parent).free < 2 * needed:
+                log.warning("database not compacted: not enough free disk space")
+                return 0
+            os.environ.setdefault("SQLITE_TMPDIR", str(self._path.parent))  # /tmp is in memory in the container
+            self._conn.execute("VACUUM")
+            self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            return (pages - self._conn.execute("PRAGMA page_count").fetchone()[0]) * page
+
+    # --- world events (GDELT) -----------------------------------------
+
+    def gdelt_slots(self, since: int) -> set[int]:
+        """Files already dealt with, whatever came out of them."""
+        return {r["slot"] for r in self._q("SELECT slot FROM gdelt_files WHERE slot>=?", (since,))}
+
+    def gdelt_latest(self) -> int | None:
+        """Time of the newest file that was read."""
+        return self._q("SELECT MAX(slot) AS slot FROM gdelt_files WHERE status='ok'")[0]["slot"]
+
+    def add_gdelt(self, slot: int, events: list, status: str = "ok") -> None:
+        """Store the events of a file and refresh the totals of its day, all or nothing."""
+        start = slot - slot % 86400
+        with self._lock:
+            try:
+                self._conn.executemany(
+                    """INSERT OR IGNORE INTO gdelt_events (id, slot, day, country, place, geo_type, lat, lon, actor1,
+                       actor2, code, quad, goldstein, tone, mentions, sources, articles, url)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    [
+                        (
+                            e.id, slot, e.day, e.country, e.place, e.geo_type, e.lat, e.lon, e.actor1,
+                            e.actor2, e.code, e.quad, e.goldstein, e.tone, e.mentions, e.sources, e.articles, e.url,
+                        )
+                        for e in events
+                    ],
+                )
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO gdelt_files (slot, status, events) VALUES (?,?,?)", (slot, status, len(events))
+                )
+                self._conn.execute(
+                    """INSERT OR REPLACE INTO gdelt_days (day, country, events, urls, goldstein)
+                       SELECT date(?, 'unixepoch'), country, COUNT(*), COUNT(DISTINCT NULLIF(url, '')), MIN(goldstein)
+                       FROM gdelt_events WHERE slot>=? AND slot<? GROUP BY country""",
+                    (start, start, start + 86400),
+                )
+                self._conn.commit()
+            except BaseException:
+                self._conn.rollback()
+                raise
+
+    def gdelt_day(self, day: str) -> dict[str, int]:
+        """Articles by country on a day (UTC); known long after the events themselves are gone."""
+        return {r["country"]: r["urls"] for r in self._q("SELECT country, urls FROM gdelt_days WHERE day=?", (day,))}
+
+    def purge_gdelt(self, before: int) -> None:
+        """Delete the events older than ``before``, by whole days so that a kept day keeps its exact totals."""
+        before -= before % 86400
+        if self._q("SELECT 1 FROM gdelt_files WHERE slot<? LIMIT 1", (before,)):
+            self._x("DELETE FROM gdelt_events WHERE slot<?", (before,))
+            self._x("DELETE FROM gdelt_files WHERE slot<?", (before,))
+
+    def _reader(self) -> sqlite3.Connection:
+        """A read-only connection apart from the shared one, for what must neither wait for a writer nor hold it."""
+        conn = sqlite3.connect(f"{self._path.absolute().as_uri()}?mode=ro", uri=True)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def gdelt_since(self, slot: int, countries: set[str]) -> dict[str, int]:
+        """Articles by country, for these countries, in the files from ``slot`` on."""
+        conn = self._reader()
+        try:
+            rows = conn.execute(
+                f"""SELECT country, COUNT(DISTINCT url) AS n FROM gdelt_events
+                    WHERE slot>=? AND country IN ({",".join("?" * len(countries))}) GROUP BY country""",
+                (slot, *countries),
+            )
+            return {r["country"]: r["n"] for r in rows}
+        finally:
+            conn.close()
+
+    def gdelt_view(self, condition: str, args: list, country: str, read: Callable) -> tuple[list, object, int | None]:
+        """Per country totals, what ``read`` makes of the articles (of one country if given) and time of the oldest file, for the "World" page.
+
+        On a connection of its own, read only: adding up a month takes a while, and a briefing being written must not
+        wait for it. ``condition`` is SQL made by ``world.where``; what the user typed is only ever in ``args``. ``read`` gets the articles one by one: a month of them is too much to hold in memory.
+        """
+        conn = self._reader()
+        try:
+            conn.execute("BEGIN")  # the three answers come from the same state
+            totals = conn.execute(
+                f"""SELECT country, COUNT(*) AS events, COUNT(DISTINCT url) AS articles
+                    FROM gdelt_events WHERE {condition} GROUP BY country""",
+                args,
+            ).fetchall()
+            one, more = (" AND country=?", [country]) if country else ("", [])
+            # With a single MIN(), SQLite takes the other columns from the row that holds it.
+            articles = read(conn.execute(
+                f"""SELECT url, slot, code, place, country, MIN(goldstein) AS goldstein, COUNT(*) AS events
+                    FROM gdelt_events WHERE url<>'' AND {condition}{one} GROUP BY url""",
+                args + more,
+            ))
+            oldest = conn.execute("SELECT MIN(slot) AS slot FROM gdelt_files WHERE status='ok'").fetchone()["slot"]
+        finally:
+            conn.close()
+        return totals, articles, oldest
 
     # --- settings -----------------------------------------------------
 
@@ -293,6 +508,17 @@ class Database:
     def story(self, sid: int) -> sqlite3.Row | None:
         rows = self._q("SELECT * FROM stories WHERE id=?", (sid,))
         return rows[0] if rows else None
+
+    def set_countries(self, sid: int, codes: list[str]) -> None:
+        self._x("UPDATE stories SET countries=? WHERE id=?", (json.dumps(codes), sid))
+
+    def stories_in(self, country: str, since: str, limit: int) -> list[sqlite3.Row]:
+        """Latest stories of the normal briefings that are about ``country`` (ISO code), from the day ``since`` on."""
+        return self._q(
+            """SELECT s.headline, s.rank, b.day, b.category FROM stories s JOIN briefings b ON b.id=s.briefing_id
+               WHERE b.variant='' AND b.day>=? AND s.countries LIKE ? ORDER BY b.day DESC, b.category, s.rank LIMIT ?""",
+            (since, f'%"{country}"%', limit),
+        )
 
     def days(self, limit: int = 60) -> list[str]:
         rows = self._q("SELECT DISTINCT day FROM briefings WHERE variant='' ORDER BY day DESC LIMIT ?", (limit,))

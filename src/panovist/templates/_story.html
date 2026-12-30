@@ -19,7 +19,7 @@
     <button class="chip" title="{{ t.coverage_tip }}">{{ t.coverage }}</button>
   </form>
 </span>{% endif %}{% endmacro %}
-{% macro story(s, base="", p="", full=true, h="h2") %}
+{% macro story(s, base="", p="", full=true, h="h2", places=[]) %}
 <article class="story" id="{{ p }}story-{{ s.rank }}">
   <{{ h }}><span class="rank">{{ s.rank }}</span>{{ s.headline }}</{{ h }}>
   <p class="body">
@@ -27,7 +27,8 @@
     <span class="sentence{% if sentence.flagged %} flagged{% endif %}"{% if sentence.flagged %} title="{{ t.flagged }}"{% endif %}>{{ sentence.text }}</span>{% for n in sentence.refs %}<sup><a href="#{{ p }}s{{ s.rank }}-{{ n }}">{{ n }}</a></sup>{% endfor %}
     {% endfor %}
   </p>
-  {% if s.why %}<p class="why"><strong>{{ t.why }}</strong> {{ s.why }}</p>{% endif %}
+  {% if s.why %}<p class="why"><strong>{{ t.why }}</strong> {{ s.why }}</p>{% endif %}{% if places %}
+  <p class="placed"><span>{{ t.placed }}</span>{% for c in places %}{% if c.url %}<a class="chip" href="{{ c.url }}" title="{{ t.placed_tip }}">{{ c.name }} · {{ c.articles | count("world_count") }}</a>{% else %}<span class="chip still" title="{{ t.placed_tip }}">{{ c.name }} · {{ c.articles | count("world_count") }}</span>{% endif %}{% endfor %}</p>{% endif %}
   <ol class="sources" aria-label="{{ t.sources }}">
     {% for src in s.cited %}
     <li id="{{ p }}s{{ s.rank }}-{{ src.n }}">

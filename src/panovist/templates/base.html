@@ -14,6 +14,7 @@
       <a class="brand" href="/"><span class="mark" aria-hidden="true"></span>Panovist</a>
       <nav>
         {% block nav %}{% endblock %}
+        {% if show_settings and world_on %}<a class="navlink" href="/world">{{ t.world }}</a>{% endif %}
         {% if show_settings %}<a class="navlink" href="/settings">{{ t.settings }}</a>{% endif %}
         {% if auth %}
         <form method="post" action="/logout"><input type="hidden" name="token" value="{{ csrf }}"><button class="ghost">{{ t.logout }}</button></form>
