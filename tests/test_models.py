@@ -16,7 +16,8 @@ from panovist.config import Settings
 from panovist.db import Database
 from panovist.llm import LLM, LLMError
 from panovist.pipeline import Briefer, Sentence, StoryDraft, build
-from panovist.web import create_app, human_duration
+from panovist.views import human_duration
+from panovist.web import create_app
 from test_web import login, make_settings, seed, token_of
 
 DAY = "2026-01-01"
@@ -517,7 +518,7 @@ def test_no_comparison_is_a_404(env):
 def test_comparison_page_shows_both_models_side_by_side(env):
     c, provider, log, gate, settings = env
     post(c, "/compare", day=DAY, category="News", model="beta")
-    body = wait_for(c, "/d/2026-01-01/News/compare", "Headline of beta")
+    body = wait_for(c, "/d/2026-01-01/News/compare", "Use this model")  # done: the story shows a moment earlier
     assert 'http-equiv="refresh"' not in body
     assert ">m</h2>" in body and ">beta</h2>" in body
     assert body.index(">m</h2>") < body.index(">beta</h2>")

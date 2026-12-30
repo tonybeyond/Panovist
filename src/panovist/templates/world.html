@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% macro row(code) %}
+<tr{% if code == f.country %} class="on"{% endif %}>
+  <th scope="row"><a href="{{ f.link(country=code) }}">{{ named(code) }}</a></th>
+  <td>{{ v.counts[code].articles }}</td><td>{{ v.counts[code].events }}</td>
+</tr>
+{% endmacro %}
+{% macro table(codes) %}
+<table class="figs">
+  <thead><tr><th scope="col">{{ t.world_country }}</th><th scope="col">{{ t.world_articles }}</th><th scope="col">{{ t.world_events }}</th></tr></thead>
+  <tbody>{% for code in codes %}{{ row(code) }}{% endfor %}</tbody>
+</table>
+{% endmacro %}
+{% block title %}{{ t.world }} · Panovist{% endblock %}
+{% block mainclass %} class="wide world"{% endblock %}
+{% block main %}
+<header class="hero wide">
+  <p class="kicker">{{ t.world_kicker }}</p>
+  <h1>{{ named(f.country) if f.country else t.world }}</h1>
+  <p class="lede">
+    {{ v.articles | count("world_count") }}{% if v.latest %} · {{ t.world_latest.format(time=v.latest | moment, age=age) }}{% endif %}
+  </p>
+</header>
+{% if not v.latest %}<p class="notice info">{{ t.world_empty }}</p>
+{% elif late %}<p class="notice warn">{{ t.world_late.format(age=age) }}</p>
+{% elif v.oldest %}<p class="notice plain">{{ t.world_since.format(time=v.oldest | moment) }}</p>{% endif %}
+
+<form class="filters" method="get" action="/world">
+  <label>{{ t.world_period }}
+    <select name="period">{% for p in periods %}<option value="{{ p }}"{% if p == f.period %} selected{% endif %}>{{ t["world_period_" ~ p] }}</option>{% endfor %}</select></label>
+  <label>{{ t.world_country }}
+    <select name="country"><option value="">{{ t.world_all }}</option>{% for c in choices %}<option value="{{ c }}"{% if c == f.country %} selected{% endif %}>{{ named(c) }}</option>{% endfor %}</select></label>
+  <label>{{ t.world_kind }}
+    <select name="kind"><option value="">{{ t.world_all }}</option>{% for k in kinds %}<option value="{{ k }}"{% if k == f.kind %} selected{% endif %}>{{ t["world_kind_" ~ k] }}</option>{% endfor %}</select></label>
+  <label>{{ t.world_level }}
+    <select name="level"><option value="">{{ t.world_all }}</option>{% for l in levels %}<option value="{{ l }}"{% if l == f.level %} selected{% endif %}>{{ t["world_level_" ~ l] }}</option>{% endfor %}</select></label>
+  <label>{{ t.world_search }}
+    <input type="search" name="q" value="{{ f.q }}" maxlength="80" placeholder="{{ t.world_search_hint }}"></label>
+  {% if f.region != "world" %}<input type="hidden" name="region" value="{{ f.region }}">{% endif %}
+  <button>{{ t.world_apply }}</button>
+  {% if f.link(region="world") != "/world" %}<a class="navlink" href="/world">{{ t.world_reset }}</a>{% endif %}
+</form>
+
+<nav class="regions" aria-label="{{ t.world_regions }}">
+  <span class="hint">{{ t.world_zoom }}</span>
+  {% for r in regions %}<a class="chip{% if r == f.region %} on{% endif %}" href="{{ f.link(region=r) }}"{% if r == f.region %} aria-current="true"{% endif %}>{{ t["region_" ~ r] }}</a>{% endfor %}
+</nav>
+
+<figure class="map">
+  <svg viewBox="{{ box }}" role="img" aria-label="{{ t.world_map }}">
+    {% for code, c in shapes.items() if c.d or c.dot %}{% set n = v.counts.get(code) %}
+    {% if n or code == f.country %}<a href="{{ f.link(country="" if code == f.country else code) }}" tabindex="-1" class="s{{ v.steps.get(code, 0) }}{% if code == f.country %} on{% endif %}"><title>{{ named(code) }} : {{ (n.articles if n else 0) | count("world_count") }}</title>{% if c.d %}<path d="{{ c.d }}"/>{% endif %}{% if c.dot %}<circle cx="{{ c.x }}" cy="{{ c.y }}" r="{{ dot }}"/>{% endif %}</a>
+    {% elif c.d %}<path d="{{ c.d }}"/>{% endif %}
+    {% endfor %}
+  </svg>
+  <figcaption>
+    <span>{{ t.world_legend }}</span>
+    <span class="key"><i class="s0"></i>0</span>
+    {% for low, high in legend %}<span class="key"><i class="s{{ loop.index }}"></i>{% if high is none %}{{ low }}{{ t.world_or_more }}{% elif high == low %}{{ low }}{% else %}{{ low }}–{{ high }}{% endif %}</span>{% endfor %}
+    {% if v.nowhere %}<span class="hint">{{ t.world_nowhere.format(n=v.nowhere | count("world_count")) }}</span>{% endif %}
+  </figcaption>
+</figure>
+
+<div class="worldcols">
+  <section aria-labelledby="stories">
+    {% if f.country %}
+    <h2>{{ t.world_briefed }}</h2>
+    {% if briefed %}<ul class="briefed">{% for s in briefed %}<li><a href="{{ s.url }}">{{ s.headline }}</a> <span class="feed">{{ s.category }} · {{ s.day | longdate }}</span></li>{% endfor %}</ul>
+    {% else %}<p class="none">{{ t.world_not_briefed }}</p>{% endif %}
+    {% endif %}
+    <h2 id="stories">{{ t.world_stories }}</h2>
+    <p class="hint">{{ t.world_machine }}</p>
+    {% if f.country %}<p class="hint"><a href="{{ f.link(country="") }}">{{ t.world_every_country }}</a></p>{% endif %}
+    <ol class="reports">
+      {% for s in stories %}
+      <li>
+        <h3>{% if s.url %}<a href="{{ s.url }}" rel="noopener noreferrer" target="_blank">{{ s.title }}</a>{% else %}{{ s.title }}{% endif %}</h3>
+        <p class="facts">
+          {% if s.kind %}<span class="pill{% if s.goldstein <= -9 %} bad{% endif %}">{{ s.kind }}</span>{% endif %}
+          {% if s.country_name %}<a href="{{ f.link(country=s.country) }}">{{ s.country_name }}</a>{% endif %}
+          {% if s.place and s.place != s.country_name %}<span>{{ s.place }}</span>{% endif %}
+          <span>{{ s.slot | moment }}</span>
+        </p>
+        <p class="facts">{{ s.n_sites | count("world_site") }} :
+          {% for l in s.links %}{% if l.url %}<a href="{{ l.url }}" rel="noopener noreferrer" target="_blank">{{ l.site }}</a>{% else %}{{ l.site }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}{% if s.more %} +{{ s.more }}{% endif %}</p>
+      </li>
+      {% else %}<li class="none">{{ t.world_nothing }}</li>{% endfor %}
+    </ol>
+    {% if v.total > stories | length %}<p class="hint">{{ t.world_shown.format(shown=stories | length, total=v.total) }}</p>{% endif %}
+  </section>
+  <aside>
+    <h2>{{ t.world_countries }}</h2>
+    {% if top %}{{ table(top) }}{% else %}<p class="none">{{ t.world_nothing }}</p>{% endif %}
+    {% if rest %}<details class="tech"><summary>{{ t.world_others.format(n=rest | length) }}</summary>{{ table(rest) }}</details>{% endif %}
+    <details class="tech"><summary>{{ t.world_help }}</summary>
+      {% for p in t.world_help_text.split("\n") %}<p>{{ p }}</p>{% endfor %}
+    </details>
+  </aside>
+</div>
+{% endblock %}

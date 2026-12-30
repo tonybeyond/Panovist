@@ -10,7 +10,7 @@ import secrets
 from pathlib import Path
 from typing import Literal
 
-from pydantic import field_validator, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -45,6 +45,12 @@ class Settings(BaseSettings):
     max_per_feed: int = 3  # single-feed stories one feed may give a multi-feed category; 0 = no cap
     cluster_threshold: float = 0.82
     sources_per_story: int = 4
+    # Days the text and vectors of articles used by no story are kept; 0 keeps everything
+    retention_days: int = Field(default=90, ge=0)
+
+    # World events: conflicts reported by GDELT, collected every 15 minutes, apart from the briefings
+    gdelt: bool = True
+    gdelt_days: int = Field(default=30, ge=2)  # days the events are kept; the daily totals by country stay
 
     # Full-text fetching of the articles that make it into a briefing
     fetch_fulltext: bool = True
