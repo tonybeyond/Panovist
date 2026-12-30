@@ -138,6 +138,9 @@ accepts a `*_FILE` variant holding the path of a file that contains the value.
 | `PANOVIST_VERIFY_RESULTS` | `4` | Search results examined per claim |
 | `PANOVIST_LDR_URL`, `_USER`, `_PASSWORD` | | Address and account of a self-hosted [local-deep-research](https://github.com/LearningCircuit/local-deep-research) service; all three must be set, otherwise deep research is hidden. The password also accepts `PANOVIST_LDR_PASSWORD_FILE` |
 | `PANOVIST_LDR_PUBLIC_URL` | | Optional address of that service's own UI as your browser reaches it; when set, a finished research links to its page there |
+| `PANOVIST_RETENTION_DAYS` | `90` | Days the text and vectors of articles used by no story are kept (see [Storage](#storage)); `0` keeps everything |
+| `PANOVIST_GDELT` | `true` | Collect world events from GDELT (see [World events](#world-events)); `false` makes no request |
+| `PANOVIST_GDELT_DAYS` | `30` | Days the events are kept, at least 2; the daily totals by country stay |
 | `PANOVIST_DATA_DIR` | `./data` | SQLite database and session key |
 
 The clustering threshold depends on the embedding model and on your feeds. Lower it if the same event
@@ -219,6 +222,46 @@ Limits:
 - The report is machine-written from web sources and can be wrong; check the sources it lists.
 - If the service stops answering, the page says so and keeps trying; after 45 minutes of errors the research is
   marked failed. Panovist cannot cancel a research once started.
+
+## World events
+
+Panovist collects the conflicts reported by [GDELT 2.0](https://www.gdeltproject.org), a public project that turns the
+world's news into coded events and publishes a file every 15 minutes. The **World** page (`/world`) shows them:
+
+- a map of the number of articles by country, drawn by the server, with a zoom by region;
+- the most reprinted articles. GDELT gives no title, so the page reads one in the address of the article; articles under
+  the same title count as one, ranked by the number of sites that ran it;
+- filters by period (24 hours, 7 or 30 days), country, type, gravity and words, all in the address of the page.
+
+Briefings and events are linked both ways. A story about a conflict or relations between states shows the countries it
+concerns, with the number of articles on each; the page of a country lists the stories of your briefings about it. The
+model names the countries in one more call per briefing, made once the briefing is finished: if it fails, only the links
+are missing. Briefings written before this version have none.
+
+About the data:
+
+- Kept: verbal and material conflicts with a Goldstein score of -3 or less. An event has a place, two actors, a code
+  and the address of an article, but no title and no text, and it is coded by a machine: expect errors.
+- GDELT Events reads mostly English-language sites, so a country's count reflects press attention as much as facts.
+- The collection has its own task. When GDELT is slow, down or unreadable, the briefings are written as usual.
+- After a stop, the files of the last 24 hours are fetched, 12 at a time. Nothing is collected when less than 300 MB of
+  disk is free. Thirty days take about 140 MB.
+- `GET /health/gdelt` (no login) answers 200 `ok`, `starting` or `off`, and 503 `late` when nothing came in for 2 hours.
+- `PANOVIST_GDELT=false` stops the collection, removes the page and the links, and leaves what was collected in the database.
+
+The outlines come from [Natural Earth](https://www.naturalearthdata.com) (public domain), cut by
+[scripts/build_world_map.py](scripts/build_world_map.py), which says how disputed areas are drawn.
+
+## Storage
+
+Everything is in one SQLite file. Once a day, the scheduler empties the articles older than `PANOVIST_RETENTION_DAYS`
+that no briefing uses: their text and vector go, their title and link stay so that an old article FreshRSS sends
+again is still recognised. Briefings, the articles they cite, verifications and researches are never deleted. A
+briefing older than that can no longer be compared with another model. When a purge leaves a lot of free space, the
+file is compacted, provided the disk has room for the copy.
+
+The schema is versioned (`PRAGMA user_version`) and updated on start. Migrations only add to it, so the previous
+image still runs on the file after a rollback.
 
 ## Security notes
 
