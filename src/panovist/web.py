@@ -36,6 +36,7 @@ from .searx import Searx
 from .texts import TEXT
 from .verify import Verifier, build_verifier
 from .views import counted, hue, long_date, squash
+from .world import World
 
 log = logging.getLogger("panovist")
 HERE = Path(__file__).parent
@@ -338,6 +339,7 @@ def create_app(
         make_verifier=verifier_factory or (lambda d: build_verifier(settings, d, searx)),
         make_coverer=coverer_factory or (lambda d: build_coverer(settings, d, searx)),
         researched=researched,
+        world=World(db, lambda: now()) if settings.gdelt else None,
         purged=purged,
     )
     for area in (briefings, preferences, evidence, world):

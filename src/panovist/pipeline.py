@@ -18,6 +18,8 @@ from .fetch import Fetcher
 from .youtube import Transcripts, transcript_for, video_id
 from .freshrss import FreshRSS
 from .llm import LLM, LLMError
+from .places import place
+from .world import Atlas
 
 log = logging.getLogger("panovist")
 
@@ -205,6 +207,8 @@ class Briefer:
             log.exception("briefing %s / %s failed", day, category)
             self.db.finish_briefing(bid, "failed", f"{type(exc).__name__}: {exc}")
             status = "failed"
+        if status == "done" and not variant and self.s.gdelt:
+            self._place(bid, day, category)
         self.db.update_briefing(
             bid,
             llm_calls=self.llm.calls - before[0],
@@ -217,6 +221,14 @@ class Briefer:
             self.llm.calls - before[0], self.llm.model,
         )
         return status
+
+    def _place(self, bid: int, day: str, category: str) -> None:
+        """Note the countries of the stories. The briefing is already finished: whatever fails here leaves it as it is."""
+        try:
+            for sid, codes in place(self.llm, self.db.stories(bid), Atlas.load().countries).items():
+                self.db.set_countries(sid, codes)
+        except Exception as exc:
+            log.warning("no country for %s / %s: %s: %s", day, category, type(exc).__name__, exc)
 
     def _run(self, bid: int, day: str, category: str, now: int, fetch: bool = True) -> str:
         if fetch:

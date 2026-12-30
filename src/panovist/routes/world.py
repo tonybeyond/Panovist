@@ -2,21 +2,27 @@
 
 from __future__ import annotations
 
-from fastapi import FastAPI, HTTPException, Request
+from datetime import date, timedelta
+from urllib.parse import quote
+
+from fastapi import FastAPI, Request
 from fastapi.responses import HTMLResponse
 
 from ..context import Context
 from ..gdelt import LATE_AFTER
 from ..views import _safe_url, human_duration
-from ..world import KINDS, LEVELS, PERIODS, Filters, World
+from ..world import KINDS, LEVELS, PERIODS, Filters
 
 SITES_SHOWN = 6
+BRIEFED = 10  # stories of the briefings shown for a country
 TOP = 12  # countries listed before the fold
 
 
 def register(app: FastAPI, ctx: Context) -> None:
     settings, text = ctx.settings, ctx.text
-    world = World(ctx.db, ctx.now)
+    world = ctx.world
+    if world is None:
+        return  # no page at all: the events are off
     atlas = world.atlas
 
     def named(code: str) -> str:
@@ -34,11 +40,17 @@ def register(app: FastAPI, ctx: Context) -> None:
             "country_name": named(s["country"]) if s["country"] else "",
         }
 
+    def briefed(f: Filters) -> list[dict]:
+        """Stories of the briefings about the chosen country, over the chosen period."""
+        if not f.country:
+            return []
+        since = date.fromisoformat(ctx.today()) - timedelta(seconds=PERIODS[f.period])
+        rows = ctx.db.stories_in(f.country, since.isoformat(), BRIEFED)
+        return [dict(r) | {"url": f"/d/{r['day']}/{quote(r['category'])}#story-{r['rank']}"} for r in rows]
+
     @app.get("/world", response_class=HTMLResponse)
     def world_page(request: Request):
         ctx.guard(request)
-        if not settings.gdelt:
-            raise HTTPException(status_code=404)
         f = Filters.read(request.query_params, atlas)
         v = world.view(f)
         age = int(ctx.now()) - v["latest"] if v["latest"] else None
@@ -53,6 +65,7 @@ def register(app: FastAPI, ctx: Context) -> None:
             dot=round(width / 260, 1),
             shapes=atlas.countries,
             named=named,
+            briefed=briefed(f),
             stories=[story(s) for s in v["stories"]],
             legend=[(low, lows[i + 1] - 1 if i + 1 < len(lows) else None) for i, low in enumerate(lows)],
             top=v["ranking"][:TOP],

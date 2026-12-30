@@ -7,6 +7,7 @@ from datetime import date
 
 from .db import Database
 from .texts import MONTHS, WEEKDAYS
+from .world import Filters, World, period_for
 
 BACK_MAX = 200
 HUES = 6
@@ -95,6 +96,27 @@ def story_view(story, articles: dict, latest: dict[str, int] | None = None, cove
         "sentences": sentences,
         "cited": cited,
         "others": others,
+    }
+
+
+def places_view(stories: list, world: World | None, day: str, today: str, language: str) -> dict[int, list[dict]]:
+    """By story id, the countries it is about and what the "World" page has on them; nothing for a quiet country."""
+    codes = {s["id"]: json.loads(s["countries"] or "[]") for s in stories}
+    if world is None or not any(codes.values()):
+        return {}
+    age = (date.fromisoformat(today) - date.fromisoformat(day)).days
+    activity, period = world.activity(day, age, {c for found in codes.values() for c in found}), period_for(age)
+    return {
+        sid: [
+            {
+                "name": world.atlas.name(c, language),
+                "articles": activity[c],
+                "url": Filters(country=c, period=period).link() if period else "",
+            }
+            for c in found
+            if activity.get(c)
+        ]
+        for sid, found in codes.items()
     }
 
 

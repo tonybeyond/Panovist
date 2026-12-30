@@ -63,6 +63,11 @@
 
 <div class="worldcols">
   <section aria-labelledby="stories">
+    {% if f.country %}
+    <h2>{{ t.world_briefed }}</h2>
+    {% if briefed %}<ul class="briefed">{% for s in briefed %}<li><a href="{{ s.url }}">{{ s.headline }}</a> <span class="feed">{{ s.category }} · {{ s.day | longdate }}</span></li>{% endfor %}</ul>
+    {% else %}<p class="none">{{ t.world_not_briefed }}</p>{% endif %}
+    {% endif %}
     <h2 id="stories">{{ t.world_stories }}</h2>
     <p class="hint">{{ t.world_machine }}</p>
     {% if f.country %}<p class="hint"><a href="{{ f.link(country="") }}">{{ t.world_every_country }}</a></p>{% endif %}

@@ -55,7 +55,7 @@
 {% if b.status == "empty" %}<p class="notice">{{ t.empty }}</p>{% endif %}
 
 {% for s in stories %}
-{{ story(s, "/d/" ~ day ~ "/" ~ (b.category | urlencode)) }}
+{{ story(s, "/d/" ~ day ~ "/" ~ (b.category | urlencode), places=places.get(s.id, [])) }}
 {% endfor %}
 <details class="tech"><summary>{{ t.tech }}</summary>
   <p>{{ b.n_articles | count("articles") }} · {{ b.n_clusters | count("groups") }}{% if b.llm_calls %} · {{ b.llm_calls }} {{ t.cost }} · {{ b.tokens_in + b.tokens_out }} {{ t.tokens }} · {{ b.model }}{% endif %}{% if b.finished_at %} · {{ t.updated }} {{ b.finished_at | clock }}{% endif %}</p>

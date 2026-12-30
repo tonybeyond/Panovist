@@ -233,6 +233,11 @@ world's news into coded events and publishes a file every 15 minutes. The **Worl
   the same title count as one, ranked by the number of sites that ran it;
 - filters by period (24 hours, 7 or 30 days), country, type, gravity and words, all in the address of the page.
 
+Briefings and events are linked both ways. A story about a conflict or relations between states shows the countries it
+concerns, with the number of articles on each; the page of a country lists the stories of your briefings about it. The
+model names the countries in one more call per briefing, made once the briefing is finished: if it fails, only the links
+are missing. Briefings written before this version have none.
+
 About the data:
 
 - Kept: verbal and material conflicts with a Goldstein score of -3 or less. An event has a place, two actors, a code
@@ -242,7 +247,7 @@ About the data:
 - After a stop, the files of the last 24 hours are fetched, 12 at a time. Nothing is collected when less than 300 MB of
   disk is free. Thirty days take about 140 MB.
 - `GET /health/gdelt` (no login) answers 200 `ok`, `starting` or `off`, and 503 `late` when nothing came in for 2 hours.
-- `PANOVIST_GDELT=false` stops the collection, removes the page and leaves what was collected in the database.
+- `PANOVIST_GDELT=false` stops the collection, removes the page and the links, and leaves what was collected in the database.
 
 The outlines come from [Natural Earth](https://www.naturalearthdata.com) (public domain), cut by
 [scripts/build_world_map.py](scripts/build_world_map.py), which says how disputed areas are drawn.

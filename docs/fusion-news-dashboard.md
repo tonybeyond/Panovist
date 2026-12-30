@@ -1,7 +1,7 @@
 # Fusion de news-dashboard dans Panovist : proposition
 
-État au 2026-12-30 : étape 1 en service ; étapes 2 et 3 codées et testées en local, pas encore
-déployées ; les étapes 4 et 5 restent à faire. L'app autonome est hors périmètre.
+État au 2026-12-30 : étapes 1 à 3 en service ; étape 4 codée et testée en local, pas encore
+déployée ; l'étape 5 reste à faire. L'app autonome est hors périmètre.
 
 ## Décision proposée
 
@@ -81,7 +81,9 @@ incertaine). Pour une catégorie « Monde », mieux vaut ajouter des flux intern
    dans une sonde. Critère : GDELT en panne ne change rien au briefing.
 3. **Page « Monde »** (codée) : carte, liste, filtres. Les articles y sont regroupés par titre, lu dans leur adresse, et
    classés par nombre de sites : les compteurs de GDELT placent en tête des bulletins météo locaux. Dépôt news-dashboard archivé.
-4. **Liens entre les deux** : pays des sujets, dans les deux sens. À juger d'abord sur une semaine de briefings réels.
+4. **Liens entre les deux** (codés) : pays des sujets, dans les deux sens. Jugés sur les 222 sujets du 24 au 30 décembre
+   2026, avec le modèle en service : 13 reliés, tous à propos, aucun oubli net ; un seul change d'un passage à l'autre.
+   Demander des codes ISO donnait `GE` (Géorgie) à un accord de l'OSCE : le modèle écrit donc des noms.
 5. **Pays qui s'agitent**, après 30 jours de collecte.
 
 Les étapes 1 à 3 tiennent dans le conteneur actuel, avec le même script de déploiement et le même retour arrière.
