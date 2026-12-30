@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ t.title }} · {{ day | longdate }} · Panovist{% endblock %}
+{% from "_editions.html" import switch with context %}
 {% block nav %}
 {% if busy %}
 <span class="pill busy">{{ t.running }}…</span>
@@ -32,13 +33,13 @@
     {% if older %}<a class="chip" href="/d/{{ older }}">← {{ t.older }}</a>{% endif %}
     {% if newer %}<a class="chip" href="/d/{{ newer }}">{{ t.newer }} →</a>{% endif %}
     {% if day != today and newer %}<a class="chip" href="/">{{ t.latest }}</a>{% endif %}
-  </nav>
+  </nav>{{ switch("/d/" ~ day) }}
 </header>
-{% if busy %}<p class="notice info">{{ t.running_help }}</p>{% endif %}
+{% if busy and not edition %}<p class="notice info">{{ t.running_help }}</p>{% endif %}
 {% if not cards and not quiet %}<p class="notice">{{ t.no_briefing }} {{ t.run_auto | replace("{hours}", hours) }}</p>{% endif %}
 <div class="cards">
   {% for c in cards %}
-  {% set link = "/d/" ~ day ~ "/" ~ (c.b.category | urlencode) %}
+  {% set link = "/d/" ~ day ~ "/" ~ (c.b.category | urlencode) ~ ("?edition=" ~ edition if edition else "") %}
   <section class="card hue-{{ c.b.category | hue }} {{ c.b.status }}">
     <header>
       <h2><a href="{{ link }}">{{ c.b.category }}</a></h2>

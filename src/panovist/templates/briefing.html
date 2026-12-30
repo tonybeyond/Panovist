@@ -1,10 +1,13 @@
 {% extends "base.html" %}
 {% block title %}{{ b.category }} · {{ day | longdate }} · Panovist{% endblock %}
 {% from "_story.html" import story with context %}
+{% from "_editions.html" import switch with context %}
+{% set path = "/d/" ~ day ~ "/" ~ (b.category | urlencode) %}
+{% set asked = "?edition=" ~ edition if edition else "" %}
 {% block nav %}
 {% if busy %}
 <span class="pill busy">{{ t.running }}…</span>
-{% elif day == today %}
+{% elif day == today and not edition %}
 <details class="pop">
   <summary class="btn">{{ t.rerun }}</summary>
   <div class="panel">
@@ -22,9 +25,9 @@
 {% endblock %}
 {% block main %}
 <header class="hero hue-{{ b.category | hue }}">
-  <a class="back" href="/d/{{ day }}">← {{ t.all }}</a>
+  <a class="back" href="/d/{{ day }}{{ asked }}">← {{ t.all }}</a>
   <h1><span class="dot" aria-hidden="true"></span>{{ b.category }}</h1>
-  <p class="lede"><time datetime="{{ day }}">{{ day | longdate }}</time> · {{ stories | length | count("stories") }} · {{ b.n_articles | count("read_articles") }}</p>
+  <p class="lede"><time datetime="{{ day }}">{{ day | longdate }}</time> · {{ stories | length | count("stories") }} · {{ b.n_articles | count("read_articles") }}</p>{{ switch(path) }}
   {% if (compare_models and not busy) or has_compare %}
   <p class="heroactions">
     {% if compare_models and not busy %}
@@ -55,7 +58,7 @@
 {% if b.status == "empty" %}<p class="notice">{{ t.empty }}</p>{% endif %}
 
 {% for s in stories %}
-{{ story(s, "/d/" ~ day ~ "/" ~ (b.category | urlencode), places=places.get(s.id, [])) }}
+{{ story(s, path ~ asked, places=places.get(s.id, [])) }}
 {% endfor %}
 <details class="tech"><summary>{{ t.tech }}</summary>
   <p>{{ b.n_articles | count("articles") }} · {{ b.n_clusters | count("groups") }}{% if b.llm_calls %} · {{ b.llm_calls }} {{ t.cost }} · {{ b.tokens_in + b.tokens_out }} {{ t.tokens }} · {{ b.model }}{% endif %}{% if b.finished_at %} · {{ t.updated }} {{ b.finished_at | clock }}{% endif %}</p>

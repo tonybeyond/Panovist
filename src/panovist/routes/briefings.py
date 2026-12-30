@@ -17,6 +17,7 @@ from ..views import human_duration, places_view, squash, story_view
 
 log = logging.getLogger("panovist")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
+EDITION = re.compile(r"(\d{2})?")
 
 
 def register(app: FastAPI, ctx: Context) -> None:
@@ -31,16 +32,17 @@ def register(app: FastAPI, ctx: Context) -> None:
         return RedirectResponse(f"/d/{days[0] if days else today()}", status_code=303)
 
     @app.get("/d/{day}", response_class=HTMLResponse)
-    def day_page(request: Request, day: str):
+    def day_page(request: Request, day: str, edition: str = ""):
         guard(request)
-        if not DAY.fullmatch(day):
+        editions = db.editions(day) if DAY.fullmatch(day) else []
+        if not DAY.fullmatch(day) or (edition and edition not in editions):
             raise HTTPException(status_code=404)
         cards = []
-        for b in db.briefings_for(day):
+        for b in db.briefings_for(day, edition):
             stories = db.stories(b["id"])
             cards.append({"b": b, "headlines": [s["headline"] for s in stories], "n": len(stories)})
         cards.sort(key=lambda c: c["b"]["category"].lower())
-        refresh = any(c["b"]["status"] == "running" for c in cards) or run_lock.locked()
+        refresh = not edition and (any(c["b"]["status"] == "running" for c in cards) or run_lock.locked())
         days = db.days()
         at = days.index(day) if day in days else -1
         return page(
@@ -58,12 +60,14 @@ def register(app: FastAPI, ctx: Context) -> None:
             older=days[at + 1] if 0 <= at < len(days) - 1 else "",
             today=today(),
             refresh=refresh,
+            edition=edition,
+            editions=editions,
         )
 
     @app.get("/d/{day}/{category}", response_class=HTMLResponse)
-    def briefing_page(request: Request, day: str, category: str):
+    def briefing_page(request: Request, day: str, category: str, edition: str = ""):
         guard(request)
-        b = db.briefing(day, category) if DAY.fullmatch(day) else None
+        b = db.briefing(day, category, edition) if DAY.fullmatch(day) and EDITION.fullmatch(edition) else None
         if b is None:
             raise HTTPException(status_code=404)
         stories = db.stories(b["id"])
@@ -75,7 +79,7 @@ def register(app: FastAPI, ctx: Context) -> None:
         covered = db.latest_coverages([s["headline"] for s in stories]) if settings.verify_enabled else {}
         views = [story_view(s, articles, latest, covered) for s in stories]
         others: list[str] = []
-        if b["status"] == "done" and not ctx.purged(day):
+        if b["status"] == "done" and not edition and not ctx.purged(day):
             models, _ = list_models()
             others = [m for m in models or [] if m != b["model"]]
         return page(
@@ -86,7 +90,9 @@ def register(app: FastAPI, ctx: Context) -> None:
             stories=views,
             compare_models=others,
             places=places_view(stories, ctx.world, day, today(), settings.language),
-            has_compare=db.briefing(day, category, "compare") is not None,
+            has_compare=not edition and db.briefing(day, category, "compare") is not None,
+            edition=edition,
+            editions=db.editions(day, category),
             refresh=b["status"] == "running",
             today=today(),
             researched=ctx.researched([squash(s["headline"]) for s in views]),

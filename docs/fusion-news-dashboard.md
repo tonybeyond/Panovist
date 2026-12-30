@@ -67,7 +67,7 @@ incertaine). Pour une catégorie « Monde », mieux vaut ajouter des flux intern
 | Haute | Rétention réglable et compactage de la base | Voir constat 7 ; le disque du conteneur fait 8 Go |
 | Haute | Brancher une surveillance sur `/health/briefings` | La sonde existe, rien ne l'interroge |
 | Moyenne | Suivre les recherches approfondies en arrière-plan | Elles restent « en cours » tant que leur page n'est pas ouverte |
-| Moyenne | Garder les versions de 6 h et de 18 h | Le passage du soir écrase celui du matin |
+| Moyenne | Garder les versions de 6 h et de 18 h (fait) | Le passage du soir écrasait celui du matin |
 | Moyenne | Recherche dans les anciens briefings (SQLite FTS5) | On ne peut que naviguer jour par jour |
 | Moyenne | Suivi d'un sujet d'un jour à l'autre | Les vecteurs sont déjà en base |
 | Basse | Découper `web.py` (1 134 lignes) en modules de routes | À faire avant d'y ajouter la page « Monde » |

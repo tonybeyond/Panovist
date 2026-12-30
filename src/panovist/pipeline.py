@@ -6,6 +6,7 @@ import logging
 import re
 import time
 from dataclasses import dataclass, field
+from zoneinfo import ZoneInfo
 
 import numpy as np
 from pydantic import BaseModel, Field
@@ -19,6 +20,7 @@ from .youtube import Transcripts, transcript_for, video_id
 from .freshrss import FreshRSS
 from .llm import LLM, LLMError
 from .places import place
+from .schedule import edition_kept
 from .world import Atlas
 
 log = logging.getLogger("panovist")
@@ -196,12 +198,19 @@ class Briefer:
 
         ``variant`` keeps a comparison briefing apart from the normal one (``"compare"``). A comparison does not
         fetch anything: it starts from the articles already stored for the day, so both versions share them.
+        A normal briefing finished in an earlier slot of the day is kept as an edition of its own.
         """
+        now = now or int(time.time())
+        last = None if variant else self.db.briefing(day, category)
+        if last and last["status"] == "done":
+            edition = edition_kept(last["started_at"], now, self.s.schedule_hours, ZoneInfo(self.s.timezone))
+            if edition:
+                self.db.keep_edition(day, category, edition)
         bid = self.db.start_briefing(day, category, self.llm.model, variant)
         before = (self.llm.calls, self.llm.tokens_in, self.llm.tokens_out)
         began = time.monotonic()
         try:
-            status = self._run(bid, day, category, now or int(time.time()), fetch=not variant)
+            status = self._run(bid, day, category, now, fetch=not variant)
             self.db.finish_briefing(bid, status)
         except Exception as exc:  # the briefing must end in a visible state
             log.exception("briefing %s / %s failed", day, category)

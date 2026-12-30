@@ -1,0 +1,6 @@
+{# Links between the editions of a day: the latest one, and those written before it. #}
+{% macro switch(path) %}{% if editions %}
+  <nav class="daynav" aria-label="{{ t.editions }}">
+    {% for e in editions %}<a class="chip{% if e == edition %} on{% endif %}" href="{{ path }}?edition={{ e }}"{% if e == edition %} aria-current="page"{% endif %}>{{ t.edition_of.format(hour=e | int) }}</a>{% endfor %}
+    <a class="chip{% if not edition %} on{% endif %}" href="{{ path }}"{% if not edition %} aria-current="page"{% endif %}>{{ t.edition_latest }}</a>
+  </nav>{% endif %}{% endmacro %}
