@@ -1,12 +1,13 @@
 # Fusion de news-dashboard dans Panovist : proposition
 
-État au 2026-12-30 : étape 1 en service ; étape 2 codée et testée en local, pas encore
-déployée ; les étapes 3 à 5 restent à faire. L'app autonome est hors périmètre.
+État au 2026-12-30 : étape 1 en service ; étapes 2 et 3 codées et testées en local, pas encore
+déployées ; les étapes 4 et 5 restent à faire. L'app autonome est hors périmètre.
 
 ## Décision proposée
 
 Garder Panovist (Python, FastAPI, SQLite, un seul conteneur) et y porter la collecte GDELT de news-dashboard.
-Le code Node n'est pas repris ; le dépôt news-dashboard est archivé une fois la page « Monde » en service.
+Le code Node n'est pas repris ; le dépôt news-dashboard est archivé (lecture seule)
+depuis le 30 décembre 2026.
 
 | Option | Avis |
 |---|---|
@@ -78,7 +79,8 @@ incertaine). Pour une catégorie « Monde », mieux vaut ajouter des flux intern
    briefing de plus de 90 jours ne peut plus être comparé à un autre modèle.
 2. **Collecte GDELT** (codée) : `gdelt.py`, tables, tâche séparée du planificateur, désactivable (`PANOVIST_GDELT=false`), état
    dans une sonde. Critère : GDELT en panne ne change rien au briefing.
-3. **Page « Monde »** : carte, liste, filtres. Ensuite, archivage de news-dashboard.
+3. **Page « Monde »** (codée) : carte, liste, filtres. Les articles y sont regroupés par titre, lu dans leur adresse, et
+   classés par nombre de sites : les compteurs de GDELT placent en tête des bulletins météo locaux. Dépôt news-dashboard archivé.
 4. **Liens entre les deux** : pays des sujets, dans les deux sens. À juger d'abord sur une semaine de briefings réels.
 5. **Pays qui s'agitent**, après 30 jours de collecte.
 
