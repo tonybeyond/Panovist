@@ -16,7 +16,8 @@ from panovist.config import Settings
 from panovist.db import Database
 from panovist.llm import LLM, LLMError
 from panovist.pipeline import Briefer, Sentence, StoryDraft, build
-from panovist.web import create_app, human_duration
+from panovist.views import human_duration
+from panovist.web import create_app
 from test_web import login, make_settings, seed, token_of
 
 DAY = "2026-01-01"

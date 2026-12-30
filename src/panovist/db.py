@@ -1,14 +1,22 @@
-"""SQLite storage. One file, no migrations framework: the schema is created on open."""
+"""SQLite storage: one file, brought to the current schema on open by numbered migrations."""
 
 from __future__ import annotations
 
 import json
+import logging
+import os
+import shutil
 import sqlite3
 import threading
 import time
 from pathlib import Path
 
 import numpy as np
+
+log = logging.getLogger("panovist")
+
+COMPACT_MIN_BYTES = 20_000_000
+COMPACT_MIN_SHARE = 0.25  # of the file
 
 BRIEFINGS_DDL = """
 CREATE TABLE {name} (
@@ -134,17 +142,53 @@ CREATE TABLE IF NOT EXISTS settings (
 """ + BRIEFINGS_DDL.format(name="IF NOT EXISTS briefings")
 
 
+def _add_variant(conn: sqlite3.Connection) -> None:
+    """Databases from before comparisons lack ``briefings.variant`` and its UNIQUE key: rebuild the table.
+
+    SQLite cannot alter a UNIQUE constraint. Foreign keys are switched off for the rebuild (a DROP would
+    otherwise cascade into ``stories``) and the ids are copied unchanged so ``stories.briefing_id`` stays valid.
+    """
+    if any(r["name"] == "variant" for r in conn.execute("PRAGMA table_info(briefings)")):
+        return
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys=OFF")  # a no-op inside a transaction, so set it first
+    try:
+        conn.executescript(
+            "BEGIN;\nDROP TABLE IF EXISTS briefings_new;\n"
+            + BRIEFINGS_DDL.format(name="briefings_new")
+            + f"INSERT INTO briefings_new ({BRIEFING_COLUMNS}) SELECT {BRIEFING_COLUMNS} FROM briefings;\n"
+            "DROP TABLE briefings;\nALTER TABLE briefings_new RENAME TO briefings;\nCOMMIT;"
+        )
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.execute("PRAGMA foreign_keys=ON")
+
+
+def _baseline(conn: sqlite3.Connection) -> None:
+    """Version 1: the schema as it was when versions were introduced, from an empty file or any earlier one."""
+    conn.executescript(SCHEMA)
+    _add_variant(conn)
+
+
+# Schema changes, in order; ``PRAGMA user_version`` holds how many a file has been through. Append, never edit or
+# reorder. A migration that was interrupted runs again, so it must be repeatable. It must also only add (tables,
+# columns with a default, indexes): a rollback runs the previous image on the already migrated file.
+MIGRATIONS = [_baseline]
+
+
 class Database:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
+        self._path = path
         self._lock = threading.RLock()
         self._conn = sqlite3.connect(path, check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.execute("PRAGMA foreign_keys=ON")
-            self._conn.executescript(SCHEMA)
-            self._migrate_briefings()
+            self._migrate()
             # A run interrupted by a restart must not stay "running" forever.
             self._conn.execute(
                 "UPDATE briefings SET status='failed', error='interrupted by a restart' WHERE status='running'"
@@ -157,28 +201,14 @@ class Database:
             )
             self._conn.commit()
 
-    def _migrate_briefings(self) -> None:
-        """Databases from before comparisons lack ``briefings.variant`` and its UNIQUE key: rebuild the table.
-
-        SQLite cannot alter a UNIQUE constraint. Foreign keys are switched off for the rebuild (a DROP would
-        otherwise cascade into ``stories``) and the ids are copied unchanged so ``stories.briefing_id`` stays valid.
-        """
-        if any(r["name"] == "variant" for r in self._conn.execute("PRAGMA table_info(briefings)")):
-            return
-        self._conn.commit()
-        self._conn.execute("PRAGMA foreign_keys=OFF")  # a no-op inside a transaction, so set it first
-        try:
-            self._conn.executescript(
-                "BEGIN;\nDROP TABLE IF EXISTS briefings_new;\n"
-                + BRIEFINGS_DDL.format(name="briefings_new")
-                + f"INSERT INTO briefings_new ({BRIEFING_COLUMNS}) SELECT {BRIEFING_COLUMNS} FROM briefings;\n"
-                "DROP TABLE briefings;\nALTER TABLE briefings_new RENAME TO briefings;\nCOMMIT;"
-            )
-        except Exception:
-            self._conn.rollback()
-            raise
-        finally:
-            self._conn.execute("PRAGMA foreign_keys=ON")
+    def _migrate(self) -> None:
+        version = self._conn.execute("PRAGMA user_version").fetchone()[0]
+        if version > len(MIGRATIONS):
+            log.warning("database schema %d is newer than this version of Panovist (%d)", version, len(MIGRATIONS))
+        for n, migration in enumerate(MIGRATIONS[version:], version + 1):
+            migration(self._conn)
+            self._conn.execute(f"PRAGMA user_version={n}")
+            self._conn.commit()
 
     def close(self) -> None:
         with self._lock:
@@ -230,6 +260,45 @@ class Database:
 
     def set_fulltext(self, article_id: str, text: str) -> None:
         self._x("UPDATE articles SET fulltext=? WHERE id=?", (text, article_id))
+
+    # --- retention ----------------------------------------------------
+
+    def purge_articles(self, before: str) -> int:
+        """Drop the text and the vector of the articles first seen before the day ``before`` that no story uses.
+
+        The rows stay, with title and link: they tell an old article that FreshRSS sends again from a new one.
+        Returns how many articles were emptied.
+        """
+        with self._lock:
+            cur = self._conn.execute(
+                """UPDATE articles SET content='', fulltext=NULL, embedding=NULL
+                   WHERE first_day < ? AND (content <> '' OR fulltext IS NOT NULL OR embedding IS NOT NULL)
+                   AND id NOT IN (SELECT value FROM stories, json_each(stories.article_ids))""",
+                (before,),
+            )
+            self._conn.commit()
+            return cur.rowcount
+
+    def compact(self) -> int:
+        """Give the free space of the file back to the disk when there is a lot of it; returns the bytes freed.
+
+        SQLite reuses free pages, so a daily purge needs no compaction: this serves after a large one. It rewrites
+        the file, hence the thresholds and the check that the disk can hold the copies.
+        """
+        with self._lock:
+            page, pages, free = (
+                self._conn.execute(f"PRAGMA {p}").fetchone()[0] for p in ("page_size", "page_count", "freelist_count")
+            )
+            if free * page < COMPACT_MIN_BYTES or free < pages * COMPACT_MIN_SHARE:
+                return 0
+            needed = 2 * (pages - free) * page  # the temporary copy, then the write-ahead log
+            if shutil.disk_usage(self._path.parent).free < 2 * needed:
+                log.warning("database not compacted: not enough free disk space")
+                return 0
+            os.environ.setdefault("SQLITE_TMPDIR", str(self._path.parent))  # /tmp is in memory in the container
+            self._conn.execute("VACUUM")
+            self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            return (pages - self._conn.execute("PRAGMA page_count").fetchone()[0]) * page
 
     # --- settings -----------------------------------------------------
 
