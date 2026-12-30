@@ -35,7 +35,7 @@ CREATE TABLE {name} (
     tokens_in INTEGER NOT NULL DEFAULT 0,
     tokens_out INTEGER NOT NULL DEFAULT 0,
     model TEXT NOT NULL DEFAULT '',
-    variant TEXT NOT NULL DEFAULT '',   -- '' the normal briefing | 'compare' the comparison with another model
+    variant TEXT NOT NULL DEFAULT '',   -- '' the latest | 'compare' with another model | '06' an earlier edition of the day
     UNIQUE (day, category, variant)
 );
 """
@@ -501,6 +501,19 @@ class Database:
 
     # --- briefings ----------------------------------------------------
 
+    def keep_edition(self, day: str, category: str, edition: str) -> None:
+        """Set the normal briefing aside as an earlier edition, with its stories, instead of having it replaced."""
+        with self._lock:
+            try:
+                self._conn.execute("DELETE FROM briefings WHERE day=? AND category=? AND variant=?", (day, category, edition))
+                self._conn.execute(
+                    "UPDATE briefings SET variant=? WHERE day=? AND category=? AND variant=''", (edition, day, category)
+                )
+                self._conn.commit()
+            except BaseException:
+                self._conn.rollback()
+                raise
+
     def start_briefing(self, day: str, category: str, model: str, variant: str = "") -> int:
         """Create or reset the (day, category, variant) briefing and return its id."""
         with self._lock:
@@ -539,9 +552,19 @@ class Database:
         rows = self._q("SELECT * FROM briefings WHERE day=? AND category=? AND variant=?", (day, category, variant))
         return rows[0] if rows else None
 
-    def briefings_for(self, day: str) -> list[sqlite3.Row]:
-        """The normal briefings of a day; comparisons are only reached through ``briefing(..., 'compare')``."""
-        return self._q("SELECT * FROM briefings WHERE day=? AND variant='' ORDER BY category COLLATE NOCASE", (day,))
+    def briefings_for(self, day: str, edition: str = "") -> list[sqlite3.Row]:
+        """The normal briefings of a day, or those of an earlier edition; comparisons are only reached through
+        ``briefing(..., 'compare')``."""
+        return self._q("SELECT * FROM briefings WHERE day=? AND variant=? ORDER BY category COLLATE NOCASE", (day, edition))
+
+    def editions(self, day: str, category: str = "") -> list[str]:
+        """Names of the earlier editions kept for a day (of one category if given), first to last."""
+        rows = self._q(
+            """SELECT DISTINCT variant FROM briefings
+               WHERE day=? AND variant GLOB '[0-9][0-9]' AND (?='' OR category=?) ORDER BY variant""",
+            (day, category, category),
+        )
+        return [r["variant"] for r in rows]
 
     def stories(self, bid: int) -> list[sqlite3.Row]:
         return self._q("SELECT * FROM stories WHERE briefing_id=? ORDER BY rank", (bid,))

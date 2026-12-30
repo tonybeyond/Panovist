@@ -123,7 +123,7 @@ accepts a `*_FILE` variant holding the path of a file that contains the value.
 | `PANOVIST_PASSWORD` | | Login password for the web UI |
 | `PANOVIST_AUTH` | `password` | `none` disables the login; only behind your own access control |
 | `PANOVIST_LANGUAGE` | `fr` | Language of the briefings and of the UI (`fr`, `en`) |
-| `PANOVIST_SCHEDULE_HOUR`, `PANOVIST_TIMEZONE` | `6`, `Europe/Zurich` | When the daily run starts. Several hours rewrite the day's briefings several times: `6,18` |
+| `PANOVIST_SCHEDULE_HOUR`, `PANOVIST_TIMEZONE` | `6`, `Europe/Zurich` | When the daily run starts. Several hours give the day several editions: `6,18` |
 | `PANOVIST_EXCLUDE_CATEGORIES` | | Comma-separated categories to skip |
 | `PANOVIST_MAX_STORIES` | `8` | Stories per briefing |
 | `PANOVIST_MAX_PER_FEED` | `3` | In a category with several feeds, most stories a single feed may contribute (the briefing gets shorter rather than padded); `0` = no cap |
@@ -155,6 +155,10 @@ with `panovist run`; briefings already written are not rewritten. `PANOVIST_LLM_
 choose one, and choosing "default" goes back to it. Verification keeps using `PANOVIST_LLM_MODEL`. If the model you
 chose is later removed from the server, briefings are written with `PANOVIST_LLM_MODEL` and the Settings page says so;
 your choice is kept and used again if the model comes back.
+
+With several hours in `PANOVIST_SCHEDULE_HOUR`, the briefings of the earlier hours are kept: the pages of a day and of a
+category then link to each edition. The latest one is shown first and is the one linked from the World page. A refresh
+between two hours replaces the current edition, and a failed or empty briefing is not kept.
 
 On a finished briefing, **Compare with another model** writes a second version of it with a model you pick, from
 the same stored articles and groups, and shows the two side by side with their figures (stories, flagged

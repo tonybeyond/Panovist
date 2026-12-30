@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, tzinfo
 
 LATE_AFTER = 20 * 60  # seconds after a slot before a run that has not started counts as late
 
@@ -21,6 +21,17 @@ def run_due(now: datetime, hours: list[int], last_started: int | None) -> bool:
         return True
     slot = now.replace(hour=max(reached), minute=0, second=0, microsecond=0)
     return last_started < slot.timestamp()
+
+
+def edition_kept(started: int, now: int, hours: list[int], tz: tzinfo) -> str:
+    """The name under which a briefing started at ``started`` is kept when it is written again at ``now``.
+
+    That is the hour of its slot, "06", or "00" before the first of the day. "" when it is replaced: a refresh within
+    the same slot corrects the edition, and a past day written again has no new edition.
+    """
+    a, b = (datetime.fromtimestamp(t, tz) for t in (started, now))
+    before, after = (max((h for h in hours if h <= t.hour), default=0) for t in (a, b))
+    return f"{before:02d}" if a.date() == b.date() and before < after else ""
 
 
 def last_slot(now: datetime, hours: list[int]) -> datetime:
