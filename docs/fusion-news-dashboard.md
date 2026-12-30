@@ -1,6 +1,7 @@
 # Fusion de news-dashboard dans Panovist : proposition
 
-État au 2026-12-30 : étape 1 codée et testée en local, pas encore déployée ; les étapes 2 à 5 restent à faire. L'app autonome est hors périmètre.
+État au 2026-12-30 : étape 1 en service ; étape 2 codée et testée en local, pas encore
+déployée ; les étapes 3 à 5 restent à faire. L'app autonome est hors périmètre.
 
 ## Décision proposée
 
@@ -75,7 +76,7 @@ incertaine). Pour une catégorie « Monde », mieux vaut ajouter des flux intern
 
 1. **Socle** (fait) : rétention, migrations numérotées (`PRAGMA user_version`), routes découpées. Seul changement visible : un
    briefing de plus de 90 jours ne peut plus être comparé à un autre modèle.
-2. **Collecte GDELT** : `gdelt.py`, tables, tâche séparée du planificateur, désactivable (`PANOVIST_GDELT=false`), état
+2. **Collecte GDELT** (codée) : `gdelt.py`, tables, tâche séparée du planificateur, désactivable (`PANOVIST_GDELT=false`), état
    dans une sonde. Critère : GDELT en panne ne change rien au briefing.
 3. **Page « Monde »** : carte, liste, filtres. Ensuite, archivage de news-dashboard.
 4. **Liens entre les deux** : pays des sujets, dans les deux sens. À juger d'abord sur une semaine de briefings réels.

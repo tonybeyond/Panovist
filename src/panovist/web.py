@@ -27,6 +27,7 @@ from .context import Context
 from .coverage import Coverer, build_coverer
 from .db import Database
 from .deepresearch import DeepResearch
+from .gdelt import CHECK_EVERY, Collector
 from .llm import LLM, LLMError
 from .pipeline import build
 from .routes import briefings, evidence, preferences
@@ -55,6 +56,7 @@ def create_app(
     research_client: DeepResearch | None = None,
     coverer_factory: Callable[[Database], Coverer] | None = None,
     models_provider: Callable[[], list[str]] | None = None,
+    collector: Collector | None = None,
 ) -> FastAPI:
     commit = settings.commit.strip()[:12] if re.fullmatch(r"[0-9a-f]{7,40}", settings.commit.strip()) else ""
     release = f"{__version__} ({commit})" if commit else __version__
@@ -176,6 +178,15 @@ def create_app(
                 log.exception("scheduler tick failed")
             await asyncio.sleep(60)
 
+    if collector is None and settings.scheduler and settings.gdelt:
+        collector = Collector(settings, db)
+
+    async def collect() -> None:
+        """World events, in a task of their own: a slow or failing GDELT never holds up the briefings."""
+        while True:
+            await asyncio.to_thread(collector.check)
+            await asyncio.sleep(CHECK_EVERY)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         task = asyncio.create_task(scheduler()) if settings.scheduler else None
@@ -183,9 +194,13 @@ def create_app(
             log.info("scheduler on: runs at %s h (%s)", ", ".join(map(str, settings.schedule_hours)), settings.timezone)
         else:
             log.info("scheduler off")
+        world = asyncio.create_task(collect()) if collector else None
         yield
         if task:
             task.cancel()
+        if world:
+            collector.stop()
+            world.cancel()
         db.close()
 
     app = FastAPI(title="Panovist", version=__version__, docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -254,6 +269,14 @@ def create_app(
             "failed": int(failed),
         }
         return JSONResponse(body, status_code=200 if status == "ok" else 503)
+
+    @app.get("/health/gdelt")
+    def health_gdelt():
+        """For a probe: 503 when no world events came in for two hours. Says nothing about the briefings. No login."""
+        if collector is None:
+            return {"status": "off"}
+        body = collector.status()
+        return JSONResponse(body, status_code=503 if body["status"] == "late" else 200)
 
     @app.get("/login", response_class=HTMLResponse)
     def login_form(request: Request):

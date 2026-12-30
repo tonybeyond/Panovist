@@ -172,10 +172,52 @@ def _baseline(conn: sqlite3.Connection) -> None:
     _add_variant(conn)
 
 
+def _add_gdelt(conn: sqlite3.Connection) -> None:
+    """Version 2: world events. ``gdelt_days`` outlives the events it is computed from."""
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS gdelt_events (
+            id INTEGER PRIMARY KEY,          -- GLOBALEVENTID
+            slot INTEGER NOT NULL,           -- time of the file it came in, unix seconds
+            day TEXT NOT NULL,               -- when it happened according to GDELT
+            country TEXT NOT NULL,           -- ISO 3166-1 alpha-2, or ''
+            place TEXT NOT NULL,
+            geo_type INTEGER NOT NULL,
+            lat REAL,
+            lon REAL,
+            actor1 TEXT NOT NULL,
+            actor2 TEXT NOT NULL,
+            code TEXT NOT NULL,              -- CAMEO
+            quad INTEGER NOT NULL,
+            goldstein REAL NOT NULL,
+            tone REAL NOT NULL,
+            mentions INTEGER NOT NULL,
+            sources INTEGER NOT NULL,
+            articles INTEGER NOT NULL,
+            url TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS gdelt_events_slot ON gdelt_events (slot);
+        CREATE TABLE IF NOT EXISTS gdelt_files (
+            slot INTEGER PRIMARY KEY,
+            status TEXT NOT NULL,            -- ok | missing | bad
+            events INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS gdelt_days (
+            day TEXT NOT NULL,               -- UTC day of the files
+            country TEXT NOT NULL,
+            events INTEGER NOT NULL,
+            urls INTEGER NOT NULL,           -- distinct articles: one article often gives several events
+            goldstein REAL NOT NULL,         -- the lowest of the day
+            PRIMARY KEY (day, country)
+        ) WITHOUT ROWID;
+        """
+    )
+
+
 # Schema changes, in order; ``PRAGMA user_version`` holds how many a file has been through. Append, never edit or
 # reorder. A migration that was interrupted runs again, so it must be repeatable. It must also only add (tables,
 # columns with a default, indexes): a rollback runs the previous image on the already migrated file.
-MIGRATIONS = [_baseline]
+MIGRATIONS = [_baseline, _add_gdelt]
 
 
 class Database:
@@ -299,6 +341,54 @@ class Database:
             self._conn.execute("VACUUM")
             self._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             return (pages - self._conn.execute("PRAGMA page_count").fetchone()[0]) * page
+
+    # --- world events (GDELT) -----------------------------------------
+
+    def gdelt_slots(self, since: int) -> set[int]:
+        """Files already dealt with, whatever came out of them."""
+        return {r["slot"] for r in self._q("SELECT slot FROM gdelt_files WHERE slot>=?", (since,))}
+
+    def gdelt_latest(self) -> int | None:
+        """Time of the newest file that was read."""
+        return self._q("SELECT MAX(slot) AS slot FROM gdelt_files WHERE status='ok'")[0]["slot"]
+
+    def add_gdelt(self, slot: int, events: list, status: str = "ok") -> None:
+        """Store the events of a file and refresh the totals of its day, all or nothing."""
+        start = slot - slot % 86400
+        with self._lock:
+            try:
+                self._conn.executemany(
+                    """INSERT OR IGNORE INTO gdelt_events (id, slot, day, country, place, geo_type, lat, lon, actor1,
+                       actor2, code, quad, goldstein, tone, mentions, sources, articles, url)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    [
+                        (
+                            e.id, slot, e.day, e.country, e.place, e.geo_type, e.lat, e.lon, e.actor1,
+                            e.actor2, e.code, e.quad, e.goldstein, e.tone, e.mentions, e.sources, e.articles, e.url,
+                        )
+                        for e in events
+                    ],
+                )
+                self._conn.execute(
+                    "INSERT OR REPLACE INTO gdelt_files (slot, status, events) VALUES (?,?,?)", (slot, status, len(events))
+                )
+                self._conn.execute(
+                    """INSERT OR REPLACE INTO gdelt_days (day, country, events, urls, goldstein)
+                       SELECT date(?, 'unixepoch'), country, COUNT(*), COUNT(DISTINCT NULLIF(url, '')), MIN(goldstein)
+                       FROM gdelt_events WHERE slot>=? AND slot<? GROUP BY country""",
+                    (start, start, start + 86400),
+                )
+                self._conn.commit()
+            except BaseException:
+                self._conn.rollback()
+                raise
+
+    def purge_gdelt(self, before: int) -> None:
+        """Delete the events older than ``before``, by whole days so that a kept day keeps its exact totals."""
+        before -= before % 86400
+        if self._q("SELECT 1 FROM gdelt_files WHERE slot<? LIMIT 1", (before,)):
+            self._x("DELETE FROM gdelt_events WHERE slot<?", (before,))
+            self._x("DELETE FROM gdelt_files WHERE slot<?", (before,))
 
     # --- settings -----------------------------------------------------
 
