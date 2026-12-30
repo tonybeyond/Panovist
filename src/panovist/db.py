@@ -234,10 +234,16 @@ def _add_titles(conn: sqlite3.Connection) -> None:
     )
 
 
+def _add_kinds(conn: sqlite3.Connection) -> None:
+    """Version 5: the type of conflict a title reports, a CAMEO root code, 'none' or ''; NULL when nobody asked."""
+    if not any(r["name"] == "kind" for r in conn.execute("PRAGMA table_info(titles)")):
+        conn.execute("ALTER TABLE titles ADD COLUMN kind TEXT")
+
+
 # Schema changes, in order; ``PRAGMA user_version`` holds how many a file has been through. Append, never edit or
 # reorder. A migration that was interrupted runs again, so it must be repeatable. It must also only add (tables,
 # columns with a default, indexes): a rollback runs the previous image on the already migrated file.
-MIGRATIONS = [_baseline, _add_gdelt, _add_countries, _add_titles]
+MIGRATIONS = [_baseline, _add_gdelt, _add_countries, _add_titles, _add_kinds]
 
 
 class Database:
@@ -415,19 +421,21 @@ class Database:
             self._x("DELETE FROM gdelt_files WHERE slot<?", (before,))
             self._x("DELETE FROM titles WHERE at<?", (before,))
 
-    def titles(self, language: str, titles: list[str]) -> dict[str, str]:
-        """Translation by title, of those that have one."""
+    def titles(self, language: str, titles: list[str]) -> dict[str, tuple[str, str]]:
+        """Translation and kind by title, of those that have both."""
         rows = self._q(
-            f"SELECT title, text FROM titles WHERE language=? AND title IN ({','.join('?' * len(titles))})", (language, *titles)
+            f"""SELECT title, text, kind FROM titles
+                WHERE language=? AND kind IS NOT NULL AND title IN ({",".join("?" * len(titles))})""",
+            (language, *titles),
         )
-        return {r["title"]: r["text"] for r in rows}
+        return {r["title"]: (r["text"], r["kind"]) for r in rows}
 
-    def add_titles(self, language: str, texts: dict[str, str], at: int) -> None:
+    def add_titles(self, language: str, texts: dict[str, tuple[str, str]], at: int) -> None:
         with self._lock:
             try:
                 self._conn.executemany(
-                    "INSERT OR REPLACE INTO titles (language, title, text, at) VALUES (?,?,?,?)",
-                    [(language, title, text, at) for title, text in texts.items()],
+                    "INSERT OR REPLACE INTO titles (language, title, text, kind, at) VALUES (?,?,?,?,?)",
+                    [(language, title, text, kind, at) for title, (text, kind) in texts.items()],
                 )
                 self._conn.commit()
             except BaseException:

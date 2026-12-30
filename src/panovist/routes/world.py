@@ -11,7 +11,7 @@ from fastapi.responses import HTMLResponse
 from ..context import Context
 from ..gdelt import LATE_AFTER
 from ..views import _safe_url, human_duration
-from ..world import KINDS, LEVELS, PERIODS, Filters
+from ..world import KINDS, LEVELS, PERIODS, Filters, judged
 
 SITES_SHOWN = 6
 BRIEFED = 10  # stories of the briefings shown for a country
@@ -37,7 +37,7 @@ def register(app: FastAPI, ctx: Context) -> None:
             "links": links[:SITES_SHOWN],
             "more": max(len(links) - SITES_SHOWN, 0),
             "n_sites": len(links),
-            "kind": text.get(f"cameo_{s['code'][:2]}", ""),
+            "kind": text.get(f"cameo_{s['root']}", ""),
             "country_name": named(s["country"]) if s["country"] else "",
         }
 
@@ -54,7 +54,9 @@ def register(app: FastAPI, ctx: Context) -> None:
         ctx.guard(request)
         f = Filters.read(request.query_params, atlas)
         v = world.view(f)
-        translated, coming = ctx.titles.read([s["title"] for s in v["stories"]]) if ctx.titles else ({}, False)
+        known, coming = ctx.titles.read([s["title"] for s in v["stories"]]) if ctx.titles else ({}, False)
+        translated = {title: words for title, (words, _) in known.items()}
+        listed = judged(v["stories"], {title: kind for title, (_, kind) in known.items()}, f)
         age = int(ctx.now()) - v["latest"] if v["latest"] else None
         x, y, width, height = atlas.views[f.region]
         lows = v["lows"]
@@ -68,7 +70,7 @@ def register(app: FastAPI, ctx: Context) -> None:
             shapes=atlas.countries,
             named=named,
             briefed=briefed(f),
-            stories=[story(s, translated) for s in v["stories"]],
+            stories=[story(s, translated) for s in listed],
             translating=coming,
             refresh=coming,
             legend=[(low, lows[i + 1] - 1 if i + 1 < len(lows) else None) for i, low in enumerate(lows)],

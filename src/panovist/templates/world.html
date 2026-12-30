@@ -78,7 +78,7 @@
         <h3>{{ s.title }}</h3>
         {% if s.url %}<p class="source"><a href="{{ s.url }}" rel="noopener noreferrer" target="_blank">{{ s.links[0].site }}</a>{% if s.original %} <span lang="en">{{ s.original }}</span>{% endif %}</p>{% endif %}
         <p class="facts">
-          {% if s.kind %}<span class="pill{% if s.goldstein <= -9 %} bad{% endif %}">{{ s.kind }}</span>{% endif %}
+          {% if s.kind %}<span class="pill{% if s.grave %} bad{% endif %}">{{ s.kind }}</span>{% endif %}
           {% if s.country_name %}<a href="{{ f.link(country=s.country) }}">{{ s.country_name }}</a>{% endif %}
           {% if s.place and s.place != s.country_name %}<span>{{ s.place }}</span>{% endif %}
           <span>{{ s.slot | moment }}</span>
