@@ -30,7 +30,7 @@ from .deepresearch import DeepResearch
 from .gdelt import CHECK_EVERY, Collector
 from .llm import LLM, LLMError
 from .pipeline import build
-from .routes import briefings, evidence, preferences
+from .routes import briefings, evidence, preferences, world
 from .schedule import last_slot, purge_before, run_due, schedule_state, tally
 from .searx import Searx
 from .texts import TEXT
@@ -66,6 +66,7 @@ def create_app(
     tz = ZoneInfo(settings.timezone)
     templates.env.filters["longdate"] = lambda day: long_date(day, settings.language)
     templates.env.filters["clock"] = lambda ts: datetime.fromtimestamp(ts, tz).strftime("%H:%M") if ts else ""
+    templates.env.filters["moment"] = lambda ts: datetime.fromtimestamp(ts, tz).strftime(text["moment"])
     templates.env.filters["hue"] = hue
     templates.env.filters["squash"] = squash
     templates.env.filters["count"] = lambda n, key: counted(n, key, text, settings.language)
@@ -194,13 +195,13 @@ def create_app(
             log.info("scheduler on: runs at %s h (%s)", ", ".join(map(str, settings.schedule_hours)), settings.timezone)
         else:
             log.info("scheduler off")
-        world = asyncio.create_task(collect()) if collector else None
+        events = asyncio.create_task(collect()) if collector else None
         yield
         if task:
             task.cancel()
-        if world:
+        if events:
             collector.stop()
-            world.cancel()
+            events.cancel()
         db.close()
 
     app = FastAPI(title="Panovist", version=__version__, docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
@@ -241,6 +242,7 @@ def create_app(
             "verify_on": settings.verify_enabled,
             "coverage_on": settings.verify_enabled,
             "research_on": settings.research_enabled,
+            "world_on": settings.gdelt,
             "hours": hours_text,
             "show_settings": name != "login.html",
         }
@@ -338,6 +340,6 @@ def create_app(
         researched=researched,
         purged=purged,
     )
-    for area in (briefings, preferences, evidence):
+    for area in (briefings, preferences, evidence, world):
         area.register(app, ctx)
     return app

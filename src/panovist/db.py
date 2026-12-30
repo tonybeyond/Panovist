@@ -9,6 +9,7 @@ import shutil
 import sqlite3
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
@@ -389,6 +390,33 @@ class Database:
         if self._q("SELECT 1 FROM gdelt_files WHERE slot<? LIMIT 1", (before,)):
             self._x("DELETE FROM gdelt_events WHERE slot<?", (before,))
             self._x("DELETE FROM gdelt_files WHERE slot<?", (before,))
+
+    def gdelt_view(self, condition: str, args: list, country: str, read: Callable) -> tuple[list, object, int | None]:
+        """Per country totals, what ``read`` makes of the articles (of one country if given) and time of the oldest file, for the "World" page.
+
+        On a connection of its own, read only: adding up a month takes a while, and a briefing being written must not
+        wait for it. ``condition`` is SQL made by ``world.where``; what the user typed is only ever in ``args``. ``read`` gets the articles one by one: a month of them is too much to hold in memory.
+        """
+        conn = sqlite3.connect(f"{self._path.absolute().as_uri()}?mode=ro", uri=True)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("BEGIN")  # the three answers come from the same state
+            totals = conn.execute(
+                f"""SELECT country, COUNT(*) AS events, COUNT(DISTINCT url) AS articles
+                    FROM gdelt_events WHERE {condition} GROUP BY country""",
+                args,
+            ).fetchall()
+            one, more = (" AND country=?", [country]) if country else ("", [])
+            # With a single MIN(), SQLite takes the other columns from the row that holds it.
+            articles = read(conn.execute(
+                f"""SELECT url, slot, code, place, country, MIN(goldstein) AS goldstein, COUNT(*) AS events
+                    FROM gdelt_events WHERE url<>'' AND {condition}{one} GROUP BY url""",
+                args + more,
+            ))
+            oldest = conn.execute("SELECT MIN(slot) AS slot FROM gdelt_files WHERE status='ok'").fetchone()["slot"]
+        finally:
+            conn.close()
+        return totals, articles, oldest
 
     # --- settings -----------------------------------------------------
 

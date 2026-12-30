@@ -226,8 +226,14 @@ Limits:
 ## World events
 
 Panovist collects the conflicts reported by [GDELT 2.0](https://www.gdeltproject.org), a public project that turns the
-world's news into coded events and publishes a file every 15 minutes. For now they are only stored: the page that
-shows them comes next (see [the plan](docs/fusion-news-dashboard.md), in French).
+world's news into coded events and publishes a file every 15 minutes. The **World** page (`/world`) shows them:
+
+- a map of the number of articles by country, drawn by the server, with a zoom by region;
+- the most reprinted articles. GDELT gives no title, so the page reads one in the address of the article; articles under
+  the same title count as one, ranked by the number of sites that ran it;
+- filters by period (24 hours, 7 or 30 days), country, type, gravity and words, all in the address of the page.
+
+About the data:
 
 - Kept: verbal and material conflicts with a Goldstein score of -3 or less. An event has a place, two actors, a code
   and the address of an article, but no title and no text, and it is coded by a machine: expect errors.
@@ -236,7 +242,10 @@ shows them comes next (see [the plan](docs/fusion-news-dashboard.md), in French)
 - After a stop, the files of the last 24 hours are fetched, 12 at a time. Nothing is collected when less than 300 MB of
   disk is free. Thirty days take about 140 MB.
 - `GET /health/gdelt` (no login) answers 200 `ok`, `starting` or `off`, and 503 `late` when nothing came in for 2 hours.
-- `PANOVIST_GDELT=false` stops the collection and leaves what was collected in the database.
+- `PANOVIST_GDELT=false` stops the collection, removes the page and leaves what was collected in the database.
+
+The outlines come from [Natural Earth](https://www.naturalearthdata.com) (public domain), cut by
+[scripts/build_world_map.py](scripts/build_world_map.py), which says how disputed areas are drawn.
 
 ## Storage
 
