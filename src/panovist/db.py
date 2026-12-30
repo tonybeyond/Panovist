@@ -215,10 +215,16 @@ def _add_gdelt(conn: sqlite3.Connection) -> None:
     )
 
 
+def _add_countries(conn: sqlite3.Connection) -> None:
+    """Version 3: the countries of a story, a JSON list of ISO codes; NULL when nobody looked for them."""
+    if not any(r["name"] == "countries" for r in conn.execute("PRAGMA table_info(stories)")):
+        conn.execute("ALTER TABLE stories ADD COLUMN countries TEXT")
+
+
 # Schema changes, in order; ``PRAGMA user_version`` holds how many a file has been through. Append, never edit or
 # reorder. A migration that was interrupted runs again, so it must be repeatable. It must also only add (tables,
 # columns with a default, indexes): a rollback runs the previous image on the already migrated file.
-MIGRATIONS = [_baseline, _add_gdelt]
+MIGRATIONS = [_baseline, _add_gdelt, _add_countries]
 
 
 class Database:
@@ -384,6 +390,10 @@ class Database:
                 self._conn.rollback()
                 raise
 
+    def gdelt_day(self, day: str) -> dict[str, int]:
+        """Articles by country on a day (UTC); known long after the events themselves are gone."""
+        return {r["country"]: r["urls"] for r in self._q("SELECT country, urls FROM gdelt_days WHERE day=?", (day,))}
+
     def purge_gdelt(self, before: int) -> None:
         """Delete the events older than ``before``, by whole days so that a kept day keeps its exact totals."""
         before -= before % 86400
@@ -391,14 +401,32 @@ class Database:
             self._x("DELETE FROM gdelt_events WHERE slot<?", (before,))
             self._x("DELETE FROM gdelt_files WHERE slot<?", (before,))
 
+    def _reader(self) -> sqlite3.Connection:
+        """A read-only connection apart from the shared one, for what must neither wait for a writer nor hold it."""
+        conn = sqlite3.connect(f"{self._path.absolute().as_uri()}?mode=ro", uri=True)
+        conn.row_factory = sqlite3.Row
+        return conn
+
+    def gdelt_since(self, slot: int, countries: set[str]) -> dict[str, int]:
+        """Articles by country, for these countries, in the files from ``slot`` on."""
+        conn = self._reader()
+        try:
+            rows = conn.execute(
+                f"""SELECT country, COUNT(DISTINCT url) AS n FROM gdelt_events
+                    WHERE slot>=? AND country IN ({",".join("?" * len(countries))}) GROUP BY country""",
+                (slot, *countries),
+            )
+            return {r["country"]: r["n"] for r in rows}
+        finally:
+            conn.close()
+
     def gdelt_view(self, condition: str, args: list, country: str, read: Callable) -> tuple[list, object, int | None]:
         """Per country totals, what ``read`` makes of the articles (of one country if given) and time of the oldest file, for the "World" page.
 
         On a connection of its own, read only: adding up a month takes a while, and a briefing being written must not
         wait for it. ``condition`` is SQL made by ``world.where``; what the user typed is only ever in ``args``. ``read`` gets the articles one by one: a month of them is too much to hold in memory.
         """
-        conn = sqlite3.connect(f"{self._path.absolute().as_uri()}?mode=ro", uri=True)
-        conn.row_factory = sqlite3.Row
+        conn = self._reader()
         try:
             conn.execute("BEGIN")  # the three answers come from the same state
             totals = conn.execute(
@@ -480,6 +508,17 @@ class Database:
     def story(self, sid: int) -> sqlite3.Row | None:
         rows = self._q("SELECT * FROM stories WHERE id=?", (sid,))
         return rows[0] if rows else None
+
+    def set_countries(self, sid: int, codes: list[str]) -> None:
+        self._x("UPDATE stories SET countries=? WHERE id=?", (json.dumps(codes), sid))
+
+    def stories_in(self, country: str, since: str, limit: int) -> list[sqlite3.Row]:
+        """Latest stories of the normal briefings that are about ``country`` (ISO code), from the day ``since`` on."""
+        return self._q(
+            """SELECT s.headline, s.rank, b.day, b.category FROM stories s JOIN briefings b ON b.id=s.briefing_id
+               WHERE b.variant='' AND b.day>=? AND s.countries LIKE ? ORDER BY b.day DESC, b.category, s.rank LIMIT ?""",
+            (since, f'%"{country}"%', limit),
+        )
 
     def days(self, limit: int = 60) -> list[str]:
         rows = self._q("SELECT DISTINCT day FROM briefings WHERE variant='' ORDER BY day DESC LIMIT ?", (limit,))

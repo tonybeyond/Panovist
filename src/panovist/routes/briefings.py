@@ -13,7 +13,7 @@ from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from ..context import Context
-from ..views import human_duration, squash, story_view
+from ..views import human_duration, places_view, squash, story_view
 
 log = logging.getLogger("panovist")
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -85,6 +85,7 @@ def register(app: FastAPI, ctx: Context) -> None:
             b=b,
             stories=views,
             compare_models=others,
+            places=places_view(stories, ctx.world, day, today(), settings.language),
             has_compare=db.briefing(day, category, "compare") is not None,
             refresh=b["status"] == "running",
             today=today(),

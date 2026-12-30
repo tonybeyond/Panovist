@@ -9,6 +9,7 @@ stop at the first 15 minutes and put local weather bulletins first.
 from __future__ import annotations
 
 import json
+import logging
 import re
 import threading
 from collections import OrderedDict
@@ -19,6 +20,8 @@ from pathlib import Path
 from urllib.parse import unquote, urlencode, urlsplit
 
 from .db import Database
+
+log = logging.getLogger("panovist")
 
 PERIODS = {"24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400}
 KINDS = {"verbal": 3, "material": 4}  # QuadClass
@@ -173,6 +176,11 @@ def step(n: int, lows: list[int]) -> int:
     return sum(n >= low for low in lows)
 
 
+def period_for(age: int) -> str:
+    """The shortest period of the page that reaches ``age`` days back, or "" when none does."""
+    return next((p for p, seconds in PERIODS.items() if 0 <= age * 86400 < seconds), "")
+
+
 class World:
     """Answers of the page, kept until a new file comes in, or an hour for the long periods: a month takes seconds."""
 
@@ -196,6 +204,19 @@ class World:
             while len(self._cache) > CACHED:
                 self._cache.popitem(last=False)
             return result
+
+    def activity(self, day: str, age: int, codes: set[str]) -> dict[str, int]:
+        """Articles by country around the briefing of ``day``: the last 24 hours for today's, else that day's total.
+
+        Shown beside a briefing, which must open even when this cannot be worked out, and at once: a question of its
+        own rather than ``view``, whose lock may be held for seconds by someone looking at a month."""
+        try:
+            if age == 0:
+                return self.db.gdelt_since(int(self.now()) - PERIODS["24h"], codes)
+            return self.db.gdelt_day(day)
+        except Exception:
+            log.exception("no world activity for %s", day)
+            return {}
 
     def _compute(self, f: Filters, now: int) -> dict:
         condition, args = where(f, now)

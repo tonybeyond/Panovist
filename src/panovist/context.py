@@ -12,6 +12,7 @@ from .db import Database
 from .deepresearch import DeepResearch
 from .pipeline import Briefer
 from .verify import Verifier
+from .world import World
 
 
 @dataclass(frozen=True)
@@ -33,4 +34,5 @@ class Context:
     make_verifier: Callable[[Database], Verifier]
     make_coverer: Callable[[Database], Coverer]
     researched: Callable[[list[str]], dict[str, int]]
+    world: World | None  # None when the world events are off
     purged: Callable[[str], bool]  # whether the unused articles of a day have lost their text
