@@ -79,9 +79,9 @@ def test_logout_invalidates_copied_session_cookies(client):
 # --- verification ------------------------------------------------------------
 
 def make_settings(tmp_path, **kw) -> Settings:
-    return Settings(
-        _env_file=None, data_dir=tmp_path, password="test-password", scheduler=False, llm_model="m", language="en", **kw
-    )
+    # retention off: the seeded days are old, and their articles must stay
+    defaults = {"password": "test-password", "scheduler": False, "llm_model": "m", "language": "en", "retention_days": 0}
+    return Settings(_env_file=None, data_dir=tmp_path, **(defaults | kw))
 
 
 def seed(settings: Settings) -> None:

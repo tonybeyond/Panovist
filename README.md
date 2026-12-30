@@ -138,6 +138,7 @@ accepts a `*_FILE` variant holding the path of a file that contains the value.
 | `PANOVIST_VERIFY_RESULTS` | `4` | Search results examined per claim |
 | `PANOVIST_LDR_URL`, `_USER`, `_PASSWORD` | | Address and account of a self-hosted [local-deep-research](https://github.com/LearningCircuit/local-deep-research) service; all three must be set, otherwise deep research is hidden. The password also accepts `PANOVIST_LDR_PASSWORD_FILE` |
 | `PANOVIST_LDR_PUBLIC_URL` | | Optional address of that service's own UI as your browser reaches it; when set, a finished research links to its page there |
+| `PANOVIST_RETENTION_DAYS` | `90` | Days the text and vectors of articles used by no story are kept (see [Storage](#storage)); `0` keeps everything |
 | `PANOVIST_DATA_DIR` | `./data` | SQLite database and session key |
 
 The clustering threshold depends on the embedding model and on your feeds. Lower it if the same event
@@ -219,6 +220,17 @@ Limits:
 - The report is machine-written from web sources and can be wrong; check the sources it lists.
 - If the service stops answering, the page says so and keeps trying; after 45 minutes of errors the research is
   marked failed. Panovist cannot cancel a research once started.
+
+## Storage
+
+Everything is in one SQLite file. Once a day, the scheduler empties the articles older than `PANOVIST_RETENTION_DAYS`
+that no briefing uses: their text and vector go, their title and link stay so that an old article FreshRSS sends
+again is still recognised. Briefings, the articles they cite, verifications and researches are never deleted. A
+briefing older than that can no longer be compared with another model. When a purge leaves a lot of free space, the
+file is compacted, provided the disk has room for the copy.
+
+The schema is versioned (`PRAGMA user_version`) and updated on start. Migrations only add to it, so the previous
+image still runs on the file after a rollback.
 
 ## Security notes
 
