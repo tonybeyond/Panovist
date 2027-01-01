@@ -12,11 +12,13 @@ from panovist.gdelt import Collector
 from panovist.llm import LLMError
 from panovist.texts import TEXT
 from panovist.titles import BATCH, KINDS, RETRY_AFTER, SYSTEM, Titles, Translated, Translations, translate
+from panovist.world import Atlas
 from test_web import make_settings
 from test_world import NOW, SLOT, event, fill
 
 URL = "https://news.test/russia-fires-missiles-on-kyiv"
 TITLE = "Russia fires missiles on kyiv"
+ATLAS = Atlas.load().countries
 
 
 class Model:
@@ -54,7 +56,7 @@ def make(tmp_path):
     db, made = Database(tmp_path / "p.db"), []
 
     def titles(model, now=lambda: NOW):
-        made.append(Titles(db, "fr", "French", lambda: model, now))
+        made.append(Titles(db, "fr", "French", ATLAS, lambda: model, now))
         return made[-1]
 
     yield titles
@@ -66,13 +68,20 @@ def test_answers_are_matched_by_id_and_cleaned():
     def answer(found):
         return [Translated(id=" t2 ", text="Deux\n\u202e fois"), Translated(id="T1", text="Un"), Translated(id="T1", text="Autre"),
                 Translated(id="T9", text="Inconnu"), Translated(id="T3", text="x" * 999)]
-    assert translate(Model(answer), ["a", "b", "c"], "French") == {"a": ("Un", ""), "b": ("Deux fois", "")}
+    assert translate(Model(answer), ["a", "b", "c"], "French", ATLAS) == {"a": ("Un", "", ()), "b": ("Deux fois", "", ())}
 
 
 def test_only_a_known_kind_is_believed():
     kinds = [" Fight ", "none", "war", ""]
     model = Model(lambda found: [Translated(id=i, text="x", kind=k) for (i, _), k in zip(found, kinds, strict=True)])
-    assert [kind for _, kind in translate(model, ["a", "b", "c", "d"], "French").values()] == ["19", "none", "", ""]
+    assert [kind for _, kind, _ in translate(model, ["a", "b", "c", "d"], "French", ATLAS).values()] == ["19", "none", "", ""]
+
+
+def test_countries_are_read_by_name():
+    names = [["Gaza", "Israel"], ["the United Kingdom", "Atlantis", "UK"], [], ["Iran", "Cuba", "Chad", "Peru"]]
+    model = Model(lambda found: [Translated(id=i, text="x", countries=n) for (i, _), n in zip(found, names, strict=True)])
+    found = translate(model, ["a", "b", "c", "d"], "French", ATLAS).values()
+    assert [about for *_, about in found] == [("PS", "IL"), ("GB",), (), ("IR", "CU", "TD")]
 
 
 def test_every_kind_is_explained_to_the_model_and_has_a_label():
@@ -83,7 +92,7 @@ def test_every_kind_is_explained_to_the_model_and_has_a_label():
 
 def test_too_few_answers_are_a_failure():
     with pytest.raises(LLMError):
-        translate(Model(lambda found: []), ["a"], "French")
+        translate(Model(lambda found: []), ["a"], "French", ATLAS)
 
 
 def test_titles_are_translated_once(make):
@@ -91,7 +100,7 @@ def test_titles_are_translated_once(make):
     t, wanted = make(model), [f"title {i}" for i in range(BATCH + 2)]
     assert t.read([*wanted, "", wanted[0]]) == ({}, True)
     until(lambda: not t.read(wanted)[1])
-    assert t.read(wanted)[0] == {w: (f"FR {w}", "") for w in wanted}
+    assert t.read(wanted)[0] == {w: (f"FR {w}", "", ()) for w in wanted}
     assert sorted(model.asked) == sorted(wanted) and model.closed == 2
     assert t.read([]) == ({}, False)
 
@@ -101,7 +110,7 @@ def test_a_title_left_out_keeps_its_own_words(make):
     t = make(model)
     t.read(["a", "b", "c"])
     until(lambda: not t.read(["a", "b", "c"])[1])
-    assert t.read(["a", "b"])[0] == {"a": ("a", ""), "b": ("ok", "")} and len(model.asked) == 3
+    assert t.read(["a", "b"])[0] == {"a": ("a", "", ()), "b": ("ok", "", ())} and len(model.asked) == 3
 
 
 def test_after_a_failure_the_model_is_left_alone_for_a_while(make, caplog):
@@ -119,21 +128,24 @@ def test_after_a_failure_the_model_is_left_alone_for_a_while(make, caplog):
 def test_translations_go_with_the_events(tmp_path):
     db = Database(tmp_path / "p.db")
     fill(db, event(1), slot=SLOT - 40 * 86400)
-    db.add_titles("fr", {"old": ("vieux", "19")}, NOW - 40 * 86400)
-    db.add_titles("fr", {"new": ("neuf", "none")}, NOW)
+    db.add_titles("fr", {"old": ("vieux", "19", ())}, NOW - 40 * 86400)
+    db.add_titles("fr", {"new": ("neuf", "none", ("UA", "RU"))}, NOW)
     db.purge_gdelt(SLOT - 30 * 86400)
-    assert db.titles("fr", ["old", "new"]) == {"new": ("neuf", "none")} and db.titles("de", ["new"]) == {}
+    assert db.titles("fr", ["old", "new"]) == {"new": ("neuf", "none", ("UA", "RU"))} and db.titles("de", ["new"]) == {}
 
 
-def test_titles_translated_before_kinds_existed_are_asked_again(tmp_path, monkeypatch):
+@pytest.mark.parametrize("version", [4, 5])
+def test_titles_read_before_kinds_or_countries_existed_are_asked_again(tmp_path, monkeypatch, version):
     with monkeypatch.context() as m:
-        m.setattr(db_module, "MIGRATIONS", db_module.MIGRATIONS[:4])
+        m.setattr(db_module, "MIGRATIONS", db_module.MIGRATIONS[:version])
         old = Database(tmp_path / "p.db")
         old._x("INSERT INTO titles (language, title, text, at) VALUES ('fr', 'a', 'A', 1)")
+        if version == 5:
+            old._x("UPDATE titles SET kind='19'")
     db = Database(tmp_path / "p.db")
     assert db.titles("fr", ["a"]) == {}
-    db.add_titles("fr", {"a": ("A", "")}, NOW)
-    assert db.titles("fr", ["a"]) == {"a": ("A", "")}
+    db.add_titles("fr", {"a": ("A", "", ())}, NOW)
+    assert db.titles("fr", ["a"]) == {"a": ("A", "", ())}
 
 
 # --- page -------------------------------------------------------------------------------
@@ -219,3 +231,22 @@ def test_the_page_believes_the_title_rather_than_the_code(tmp_path, monkeypatch)
         body = c.get("/world").text
         assert "storms" not in body and '<span class="pill">Contrainte</span>' in body
         assert "Police arrest" not in c.get("/world?level=extreme").text
+
+
+def test_the_page_believes_the_country_of_the_title(tmp_path, monkeypatch):
+    """A strike on Gaza reported from London is no news of the United Kingdom."""
+    countries = {"Israeli strikes kill nine in gaza": ["Palestine", "Israel"], "Police arrest three after the raid": []}
+    model = Model(lambda found: [Translated(id=i, text=f"FR {t}", countries=countries[t]) for i, t in found])
+    monkeypatch.setattr(web, "connect", lambda settings, db: model)
+    settings = make_settings(tmp_path, gdelt=True, auth="none", language="fr")
+    strikes, arrests = ("https://news.test/" + t.lower().replace(" ", "-") for t in countries)
+    fill(Database(settings.db_path), event(1, url=strikes, country="GB", place="London", goldstein=-10.0),
+         event(2, url=strikes, country="IL", place="Haifa", goldstein=-9.0), event(3, url=arrests, country="GB", place="Leeds"))
+    with TestClient(web.create_app(settings)) as c:
+        assert "<span>London</span>" in c.get("/world").text
+        until(lambda: "http-equiv" not in c.get("/world").text)
+        body = c.get("/world").text
+        assert '<a href="/world?country=PS">Palestine</a>' in body and "<span>London</span>" not in body
+        assert "<span>Leeds</span>" in body  # nothing in the title: GDELT is believed
+        british, israeli = c.get("/world?country=GB").text, c.get("/world?country=IL").text
+        assert "FR Police" in british and "FR Israeli" not in british and "FR Israeli" in israeli

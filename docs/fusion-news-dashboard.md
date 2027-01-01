@@ -84,6 +84,8 @@ incertaine). Pour une catégorie « Monde », mieux vaut ajouter des flux intern
    2026, avec le modèle en service : 13 reliés, tous à propos, aucun oubli net ; un seul change d'un passage à l'autre.
    Demander des codes ISO donnait `GE` (Géorgie) à un accord de l'OSCE : le modèle écrit donc des noms.
    Ajout demandé ensuite : titres de la page « Monde » traduits par le modèle, la source en dessous.
+   Le même appel corrige le type, puis le pays : GDELT donne souvent plusieurs pays à un article, et le plus grave des
+   événements désignait parfois un pays sans rapport.
 5. **Pays qui s'agitent**, après 30 jours de collecte.
 
 Les étapes 1 à 3 tiennent dans le conteneur actuel, avec le même script de déploiement et le même retour arrière.

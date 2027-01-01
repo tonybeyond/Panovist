@@ -185,7 +185,7 @@ def create_app(
     titles = None
     if events_page and settings.language != "en":  # nearly all of them are in English already
         language = LANGUAGES.get(settings.language, settings.language)
-        titles = Titles(db, settings.language, language, lambda: connect(settings, db), lambda: now())
+        titles = Titles(db, settings.language, language, events_page.atlas.countries, lambda: connect(settings, db), lambda: now())
 
     def prepare_titles() -> None:
         """Have the titles of the page translated before someone opens it; the other views are done when asked for."""
