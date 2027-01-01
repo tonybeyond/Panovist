@@ -136,10 +136,10 @@ def title(url: str) -> str:
     return text[0].upper() + text[1:]
 
 
-def judged(stories: list[dict], kinds: dict[str, str], f: Filters) -> list[dict]:
-    """The stories to show, under the type read in their title when there is one rather than the code of GDELT.
+def judged(stories: list[dict], kinds: dict[str, str], f: Filters, countries: dict[str, tuple[str, ...]] | None = None) -> list[dict]:
+    """The stories to show, under the type and the country read in their title when there are some rather than those of GDELT.
 
-    Left out: those that report no conflict, and those whose type is not what the filters ask for."""
+    Left out: those that report no conflict, and those whose type or countries are not what the filters ask for."""
     out = []
     for s in stories:
         kind = kinds.get(s["title"], "")
@@ -150,6 +150,12 @@ def judged(stories: list[dict], kinds: dict[str, str], f: Filters) -> list[dict]
                 continue
             if f.level and kind not in LEVEL_CODES[f.level]:
                 continue
+        about = (countries or {}).get(s["title"], ())
+        if about:
+            if f.country and f.country not in about:
+                continue
+            if s["country"] != about[0]:
+                s = s | {"country": about[0], "place": ""}  # the place GDELT gave is in the other country
         root = kind or s["code"][:2]
         out.append(s | {"root": root, "grave": root in LEVEL_CODES["extreme"] if kind else s["goldstein"] <= LEVELS["extreme"]})
     return out[:SHOWN]

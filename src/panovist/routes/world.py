@@ -55,8 +55,9 @@ def register(app: FastAPI, ctx: Context) -> None:
         f = Filters.read(request.query_params, atlas)
         v = world.view(f)
         known, coming = ctx.titles.read([s["title"] for s in v["stories"]]) if ctx.titles else ({}, False)
-        translated = {title: words for title, (words, _) in known.items()}
-        listed = judged(v["stories"], {title: kind for title, (_, kind) in known.items()}, f)
+        translated = {title: words for title, (words, *_) in known.items()}
+        listed = judged(v["stories"], {title: kind for title, (_, kind, _) in known.items()}, f,
+                        {title: about for title, (*_, about) in known.items()})
         age = int(ctx.now()) - v["latest"] if v["latest"] else None
         x, y, width, height = atlas.views[f.region]
         lows = v["lows"]
