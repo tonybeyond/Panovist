@@ -298,6 +298,10 @@ uv run pytest
 uvx ruff check src tests
 ```
 
+The image installs the exact versions of `uv.lock`, those the tests run with: two builds of a commit get the same
+packages. Nothing is updated by a rebuild alone, security fixes included. Dependabot proposes the new versions every
+week; merge them and deploy, or run `uv lock --upgrade` yourself.
+
 On every push, GitHub Actions runs the lint, `shellcheck` on `scripts/`, the tests, then builds the Docker image
 and renders the pages inside it.
 Dependabot opens one grouped pull request a week for the Python packages, the actions and the base image.
